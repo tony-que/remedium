@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openPoLines, type QboItemLine } from "@/lib/inventory/purchase-orders";
+import { expectedDateOf, openPoLines, parseLooseDate, type QboItemLine } from "@/lib/inventory/purchase-orders";
 
 const line = (id: string, item: string, qty: number, linked?: { po: string; line?: string }, price?: number): QboItemLine => ({
   Id: id,
@@ -81,5 +81,39 @@ describe("lines without a quantity", () => {
       ["2", "i7", "REMWBG22", null, null, null, 1200, 1200],
     ]);
     expect(lines[0].docNumber).toBe("1384");
+  });
+});
+
+describe("expected date", () => {
+  it("reads dates typed the usual ways", () => {
+    expect(["2026-12-15", "12/15/2026", "12/15/26", "12-15-2026", "Dec 15, 2026", "December 15 2026", "15 Dec 2026", "2026-12-15T00:00:00"].map(parseLooseDate)).toEqual(
+      Array(8).fill("2026-12-15"),
+    );
+    expect(["", "soon", "13/40/2026", "2/30/2026", undefined].map(parseLooseDate)).toEqual([null, null, null, null, null]);
+  });
+
+  it("prefers an expected-date custom field, then the one dated custom field, then DueDate", () => {
+    const po = { Id: "p1", TxnDate: "2026-11-01", DueDate: "2026-12-01" };
+    expect(
+      expectedDateOf({
+        ...po,
+        CustomField: [
+          { DefinitionId: "1", Name: "Vendor ref", Type: "StringType", StringValue: "A-17" },
+          { DefinitionId: "2", Name: "Expected Delivery Date", Type: "StringType", StringValue: "1/20/2027" },
+        ],
+      }),
+    ).toBe("2027-01-20");
+    expect(expectedDateOf({ ...po, CustomField: [{ DefinitionId: "540344", DateValue: "2027-02-03" }] })).toBe("2027-02-03");
+    expect(expectedDateOf({ ...po, CustomField: [{ DefinitionId: "1", Name: "ETA", StringValue: "TBD" }] })).toBe("2026-12-01");
+    expect(expectedDateOf({ Id: "p2", ShipDate: "2026-12-09" })).toBe("2026-12-09");
+    expect(expectedDateOf({ Id: "p3" })).toBeNull();
+  });
+
+  it("puts it on every line of the PO", () => {
+    const lines = openPoLines(
+      [{ Id: "p1", TxnDate: "2026-11-01", CustomField: [{ Name: "ETA", StringValue: "2027-01-05" }], Line: [line("1", "i1", 10), line("2", "i2", 5)] }],
+      [],
+    );
+    expect(lines.map((l) => l.expectedDate)).toEqual(["2027-01-05", "2027-01-05"]);
   });
 });

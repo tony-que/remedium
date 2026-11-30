@@ -99,12 +99,15 @@ export class QboClient {
     }
   }
 
-  /** Runs `SELECT * FROM <entity> [WHERE …] [ORDERBY …]`, one page at a time, until a page comes back short. */
-  async *queryAll<T>(entity: string, where = "", orderBy = ""): AsyncGenerator<T[]> {
+  /**
+   * Runs `SELECT * FROM <entity> [WHERE …] [ORDERBY …]`, one page at a time, until a page comes back short.
+   * `extra` adds query-string parameters, e.g. include=enhancedAllCustomFields.
+   */
+  async *queryAll<T>(entity: string, where = "", orderBy = "", extra: Record<string, string> = {}): AsyncGenerator<T[]> {
     const size = this.opts.pageSize ?? PAGE_SIZE;
     for (let start = 1; ; start += size) {
       const q = `SELECT * FROM ${entity}${where ? ` WHERE ${where}` : ""}${orderBy ? ` ORDERBY ${orderBy}` : ""} STARTPOSITION ${start} MAXRESULTS ${size}`;
-      const json = await this.get<{ QueryResponse?: Record<string, unknown> }>("query", { query: q });
+      const json = await this.get<{ QueryResponse?: Record<string, unknown> }>("query", { ...extra, query: q });
       const rows = (json.QueryResponse?.[entity] as T[] | undefined) ?? [];
       if (rows.length > 0) yield rows;
       if (rows.length < size) return;
