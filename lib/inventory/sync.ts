@@ -1,13 +1,13 @@
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { QboClient } from "@/lib/qbo/client";
+import { QboApiError, QboClient } from "@/lib/qbo/client";
 import { getAccessToken } from "@/lib/qbo/connection";
 import { mapItem, type QboItem } from "@/lib/qbo/mappers";
 import { upsertItems } from "@/lib/sync/store";
 import { parseItemName } from "@/lib/items";
 import { stockRows } from "./stock";
-import { openPoLines, type QboBill, type QboPurchaseOrder } from "./purchase-orders";
+import { expectedDateOf, openPoLines, type QboBill, type QboPurchaseOrder } from "./purchase-orders";
 
 // One inventory sync: reads every active QuickBooks item (quantity on hand,
 // on sales orders, and purchase cost) and the open purchase orders, and
@@ -22,6 +22,13 @@ import { openPoLines, type QboBill, type QboPurchaseOrder } from "./purchase-ord
 // QuickBooks changes quantity on hand through transactions without always
 // marking the item as changed, so this reads the full item list every time
 // rather than relying on Change Data Capture.
+
+/** For the run note: custom field names seen on open POs, so a missing expected date can be traced. */
+function poFieldNames(pos: QboPurchaseOrder[]): string | null {
+  const names = new Set<string>();
+  for (const p of pos) for (const f of p.CustomField ?? []) if (f.StringValue || f.DateValue) names.add(f.Name || `field ${f.DefinitionId ?? "?"}`);
+  return names.size ? `PO custom fields: ${[...names].slice(0, 6).join(", ")}` : "PO custom fields: none";
+}
 
 /** Purchase orders dated within this many years are read; older ones are assumed closed. */
 export const PO_LOOKBACK_YEARS = 3;
@@ -91,7 +98,15 @@ export async function runInventorySync(opts: InventorySyncOptions): Promise<Inve
     const since = new Date(now());
     since.setUTCFullYear(since.getUTCFullYear() - PO_LOOKBACK_YEARS);
     const pos: QboPurchaseOrder[] = [];
-    for await (const page of client.queryAll<QboPurchaseOrder>("PurchaseOrder", `TxnDate >= '${since.toISOString().slice(0, 10)}'`)) pos.push(...page);
+    const poWhere = `TxnDate >= '${since.toISOString().slice(0, 10)}'`;
+    try {
+      // Ask for every custom field (the expected date is usually one), not just the first three text fields.
+      for await (const page of client.queryAll<QboPurchaseOrder>("PurchaseOrder", poWhere, "", { include: "enhancedAllCustomFields" })) pos.push(...page);
+    } catch (e) {
+      if (!(e instanceof QboApiError) || e.status !== 400) throw e;
+      pos.length = 0;
+      for await (const page of client.queryAll<QboPurchaseOrder>("PurchaseOrder", poWhere)) pos.push(...page);
+    }
     const open = pos.filter((p) => (p.POStatus ?? "Open") === "Open" && p.TxnDate);
     const bills: QboBill[] = [];
     if (open.length) {
@@ -159,7 +174,8 @@ export async function runInventorySync(opts: InventorySyncOptions): Promise<Inve
       }),
     ]);
 
-    const note = [`${items.length} items read`, `${open.length} open POs, ${poLines.length} lines to receive (${poLines.filter((l) => l.counted).length} for stock-tracked SKUs)`, duplicateSkus.length ? `same SKU on two items, counted once: ${duplicateSkus.slice(0, 10).join(", ")}` : null]
+    const note = [`${items.length} items read`, `${open.length} open POs (${open.filter((p) => expectedDateOf(p)).length} with an expected date), ${poLines.length} lines to receive (${poLines.filter((l) => l.counted).length} for stock-tracked SKUs)`,
+      poFieldNames(open), duplicateSkus.length ? `same SKU on two items, counted once: ${duplicateSkus.slice(0, 10).join(", ")}` : null]
       .filter(Boolean)
       .join("; ");
     await prisma.inventorySyncRun.update({
