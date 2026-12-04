@@ -27,6 +27,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/receivables" className="underline underline-offset-4 hover:opacity-80">
               Receivables
             </Link>
+            <Link href="/forecast" className="underline underline-offset-4 hover:opacity-80">
+              Forecast
+            </Link>
             {role === "admin" && (
               <Link href="/admin" className="underline underline-offset-4 hover:opacity-80">
                 Admin
