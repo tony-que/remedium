@@ -1,0 +1,23 @@
+name: lockfix-temp
+on:
+  push:
+    branches: [deps-cross-spawn]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install -g npm@11.21.3
+      - run: npm audit fix --package-lock-only
+      - run: npm audit --audit-level=high
+      - run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add package-lock.json
+          git commit -m "Update cross-spawn to fix a critical advisory (npm audit fix)" || echo "nothing to commit"
+          git push
