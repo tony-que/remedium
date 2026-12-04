@@ -246,3 +246,12 @@ A **Receivables** tab, open to everyone on the allow-list, built from the nightl
 - **Aging by customer:** Current, 1–30, 31–60, 61–90 and over 90 days past due, credits, and total per customer, sorted by total. Clicking a customer filters the open invoice list.
 - **Open invoices:** invoice number, customer, date, due date, days past due, total and balance, most overdue first.
 - **AR over time:** net AR and past-due invoice balances at each of the last 12 month ends and today. Each point is worked back from today's balances by undoing the invoices, credit memos and payments dated after it (and, for past due, the payment amounts applied to each invoice after it).
+
+## Forecast
+
+A **Forecast** tab, open to everyone on the allow-list. Each product SKU's forecast cases and sales $ per month are its average over the last 6 full calendar months (the current month is left out because it isn't over; months with no sales count as zero). Amazon variants roll up under the base SKU, credit memos net out, and non-product items are left out, as on the Sales dashboard.
+
+- **Filter:** product line (All, Wound Care, Skincare, Support Surfaces).
+- **Totals:** forecast cases and sales per month, and for the next 12 months.
+- **Forecast by SKU:** cases sold in each of the 6 months (dollars on hover), the forecast per month in cases and sales, and the next 12 months' totals, highest sales first. SKUs whose sales include pack variants are marked "(packs)".
+- **CSV:** `/api/export/forecast[?line=…]` gives each SKU's 6 months of history (cases and sales), the monthly forecast, and a column pair for each of the next 12 months.

@@ -3,6 +3,7 @@ import { apiGate } from "@/lib/access";
 import { csvCell, decimalCell, toCsv } from "@/lib/csv";
 import { parseFilters, todayCentral } from "@/lib/metrics/filters";
 import { byPeriod, customerTable, flatLines, grid, skuTable } from "@/lib/metrics/queries";
+import { FORECAST_MONTHS, forecastMonths, skuForecast } from "@/lib/forecast/forecast";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
   const f = parseFilters(req.nextUrl.searchParams, todayCentral());
   let header: string[];
   let rows: string[][];
+  let name = `remedium-${kind}-${f.from}-to-${f.to}.csv`;
 
   switch (kind) {
     case "lines": {
@@ -59,11 +61,34 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
       rows = (await byPeriod(f, weekly ? "week" : "month")).map((r) => [csvCell(weekly ? r.period : r.period.slice(0, 7)), csvCell(r2(r.sales)), csvCell(r2(r.units)), csvCell(r2(r.eaches))]);
       break;
     }
+    case "forecast": {
+      const today = todayCentral();
+      const { months, rows: fr } = await skuForecast(today);
+      const ahead = forecastMonths(today, FORECAST_MONTHS);
+      const ym = (m: string) => m.slice(0, 7);
+      header = [
+        "sku", "product_line", "description",
+        ...months.flatMap((m) => [`${ym(m)}_cases`, `${ym(m)}_sales`]),
+        "forecast_cases_per_month", "forecast_sales_per_month",
+        ...ahead.flatMap((m) => [`forecast_${ym(m)}_cases`, `forecast_${ym(m)}_sales`]),
+        "mixes_cases_and_packs",
+      ];
+      rows = fr
+        .filter((r) => (!f.line || r.line === f.line) && (r.casesPerMonth !== 0 || r.dollarsPerMonth !== 0))
+        .map((r) => [
+          csvCell(r.sku), csvCell(r.line), csvCell(r.description),
+          ...r.history.flatMap((h) => [csvCell(r2(h.cases)), csvCell(r2(h.dollars))]),
+          csvCell(r2(r.casesPerMonth)), csvCell(r2(r.dollarsPerMonth)),
+          ...ahead.flatMap(() => [csvCell(r2(r.casesPerMonth)), csvCell(r2(r.dollarsPerMonth))]),
+          csvCell(r.mixesPacks),
+        ]);
+      name = `remedium-forecast-${ym(ahead[0])}-to-${ym(ahead[ahead.length - 1])}.csv`;
+      break;
+    }
     default:
       return NextResponse.json({ error: "Unknown export" }, { status: 404 });
   }
 
-  const name = `remedium-${kind}-${f.from}-to-${f.to}.csv`;
   return new NextResponse(toCsv(header, rows), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
