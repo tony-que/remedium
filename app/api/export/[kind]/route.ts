@@ -3,7 +3,7 @@ import { apiGate } from "@/lib/access";
 import { csvCell, decimalCell, toCsv } from "@/lib/csv";
 import { parseFilters, todayCentral } from "@/lib/metrics/filters";
 import { byPeriod, customerTable, flatLines, grid, skuTable } from "@/lib/metrics/queries";
-import { FORECAST_MONTHS, forecastMonths, skuForecast } from "@/lib/forecast/forecast";
+import { customerForecast, FORECAST_MONTHS, forecastMonths, skuForecast } from "@/lib/forecast/forecast";
 
 export const dynamic = "force-dynamic";
 
@@ -62,27 +62,31 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
       break;
     }
     case "forecast": {
+      // ?view=customer: by customer; ?customer=<id>: that customer's SKUs; otherwise by SKU.
       const today = todayCentral();
-      const { months, rows: fr } = await skuForecast(today);
+      const sp = req.nextUrl.searchParams;
+      const customerId = sp.get("customer") || null;
+      const byCustomer = sp.get("view") === "customer" && !customerId;
+      const { months, rows: fr } = byCustomer ? await customerForecast(today, f.line) : await skuForecast(today, customerId);
       const ahead = forecastMonths(today, FORECAST_MONTHS);
       const ym = (m: string) => m.slice(0, 7);
       header = [
-        "sku", "product_line", "description",
+        ...(byCustomer ? ["customer_id", "customer"] : ["sku", "product_line", "description"]),
         ...months.flatMap((m) => [`${ym(m)}_cases`, `${ym(m)}_sales`]),
         "forecast_cases_per_month", "forecast_sales_per_month",
         ...ahead.flatMap((m) => [`forecast_${ym(m)}_cases`, `forecast_${ym(m)}_sales`]),
-        "mixes_cases_and_packs",
+        ...(byCustomer ? [] : ["mixes_cases_and_packs"]),
       ];
       rows = fr
-        .filter((r) => (!f.line || r.line === f.line) && (r.casesPerMonth !== 0 || r.dollarsPerMonth !== 0))
+        .filter((r) => (byCustomer || !f.line || r.line === f.line) && (r.casesPerMonth !== 0 || r.dollarsPerMonth !== 0))
         .map((r) => [
-          csvCell(r.sku), csvCell(r.line), csvCell(r.description),
+          ...(byCustomer ? [csvCell(r.sku), csvCell(r.description)] : [csvCell(r.sku), csvCell(r.line), csvCell(r.description)]),
           ...r.history.flatMap((h) => [csvCell(r2(h.cases)), csvCell(r2(h.dollars))]),
           csvCell(r2(r.casesPerMonth)), csvCell(r2(r.dollarsPerMonth)),
           ...ahead.flatMap(() => [csvCell(r2(r.casesPerMonth)), csvCell(r2(r.dollarsPerMonth))]),
-          csvCell(r.mixesPacks),
+          ...(byCustomer ? [] : [csvCell(r.mixesPacks)]),
         ]);
-      name = `remedium-forecast-${ym(ahead[0])}-to-${ym(ahead[ahead.length - 1])}.csv`;
+      name = `remedium-forecast-${byCustomer ? "by-customer-" : customerId ? `customer-${customerId}-` : ""}${ym(ahead[0])}-to-${ym(ahead[ahead.length - 1])}.csv`;
       break;
     }
     default:

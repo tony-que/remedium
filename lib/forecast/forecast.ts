@@ -90,10 +90,11 @@ export function buildForecast(sales: MonthSales[], months: string[]): ForecastRo
   return rows.sort((a, b) => b.dollarsPerMonth - a.dollarsPerMonth || a.sku.localeCompare(b.sku));
 }
 
-/** Monthly product sales by base SKU over the history months, then the forecast. */
-export async function skuForecast(today: string): Promise<{ months: string[]; rows: ForecastRow[] }> {
+/** Monthly product sales by base SKU over the history months, then the forecast; one customer's only when `customerId` is given. */
+export async function skuForecast(today: string, customerId: string | null = null): Promise<{ months: string[]; rows: ForecastRow[] }> {
   const months = historyMonths(today);
   const end = forecastMonths(today, 1)[0];
+  const forCustomer = customerId ? Prisma.sql`AND customer_qbo_id = ${customerId}` : Prisma.empty;
   const raw = await prisma.$queryRaw<
     { sku: string; month: Date; line: string | null; description: string | null; cases: Prisma.Decimal | null; dollars: Prisma.Decimal | null; packs: boolean }[]
   >`
@@ -101,13 +102,41 @@ export async function skuForecast(today: string): Promise<{ months: string[]; ro
            (array_agg(description ORDER BY txn_date DESC, line_id DESC) FILTER (WHERE description IS NOT NULL))[1] AS description,
            sum(qty) AS cases, sum(amount) AS dollars, bool_or(is_pack_variant) AS packs
       FROM sales_lines
-     WHERE is_product AND txn_date >= ${months[0]}::date AND txn_date < ${end}::date
+     WHERE is_product AND txn_date >= ${months[0]}::date AND txn_date < ${end}::date ${forCustomer}
      GROUP BY base_sku, month, is_pack_variant`;
   const sales: MonthSales[] = raw.map((r) => ({
     sku: r.sku,
     month: r.month.toISOString().slice(0, 10),
     line: (r.line as ProductLine | null) ?? null,
     description: r.description,
+    cases: Number(r.cases ?? 0),
+    dollars: Number(r.dollars ?? 0),
+    packs: r.packs,
+  }));
+  return { months, rows: buildForecast(sales, months) };
+}
+
+/**
+ * The same forecast by customer: each customer's product cases and sales per
+ * month, averaged over the history months. In the rows, `sku` is the
+ * customer's QuickBooks id and `description` its name. `line` limits it to one
+ * product line's sales.
+ */
+export async function customerForecast(today: string, line: ProductLine | null = null): Promise<{ months: string[]; rows: ForecastRow[] }> {
+  const months = historyMonths(today);
+  const end = forecastMonths(today, 1)[0];
+  const forLine = line ? Prisma.sql`AND s.product_line = ${line}` : Prisma.empty;
+  const raw = await prisma.$queryRaw<{ id: string; name: string; month: Date; cases: Prisma.Decimal | null; dollars: Prisma.Decimal | null; packs: boolean }[]>`
+    SELECT s.customer_qbo_id AS id, max(s.customer_name) AS name,
+           s.month, sum(s.qty) AS cases, sum(s.amount) AS dollars, bool_or(s.is_pack_variant) AS packs
+      FROM sales_lines s
+     WHERE s.is_product AND s.txn_date >= ${months[0]}::date AND s.txn_date < ${end}::date ${forLine}
+     GROUP BY s.customer_qbo_id, s.month`;
+  const sales: MonthSales[] = raw.map((r) => ({
+    sku: r.id,
+    month: r.month.toISOString().slice(0, 10),
+    line: null,
+    description: r.name,
     cases: Number(r.cases ?? 0),
     dollars: Number(r.dollars ?? 0),
     packs: r.packs,

@@ -254,7 +254,8 @@ A **Forecast** tab, open to everyone on the allow-list. Each product SKU's forec
 - **Filter:** product line (All, Wound Care, Skincare, Support Surfaces).
 - **Totals:** forecast cases and sales per month, and for the next 12 months.
 - **Forecast by SKU:** cases sold in each of the 6 months (dollars on hover), the forecast per month in cases and sales, and the next 12 months' totals, highest sales first. SKUs whose sales include pack variants are marked "(packs)".
-- **CSV:** `/api/export/forecast[?line=…]` gives each SKU's 6 months of history (cases and sales), the monthly forecast, and a column pair for each of the next 12 months.
+- **By customer:** the same forecast per customer (sales $ by month, cases on hover), with the product-line filter applied to the sales counted. Clicking a customer shows that customer's forecast by SKU (`?customer=<id>`).
+- **CSV:** `/api/export/forecast[?line=…]` (add `view=customer` for the customer view, or `customer=<id>` for one customer's SKUs) gives each SKU's 6 months of history (cases and sales), the monthly forecast, and a column pair for each of the next 12 months.
 
 ## HCA Implementation
 
