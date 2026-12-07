@@ -266,7 +266,7 @@ describe("product line", () => {
     const [all, wound, skin, support, other] = await Promise.all([totals(f()), totals(f({ line: "wound" })), totals(f({ line: "skin" })), totals(f({ line: "support" })), totals(f({ line: "other" }))]);
     expect(wound.sales).toBeCloseTo(WOUND, 2);
     expect(skin.sales).toBeCloseTo(SKIN, 2);
-    expect(support.sales).toBe(0); // only REMHC3680 is Support Surfaces
+    expect(support.sales).toBe(0); // only HOMECARE MATTRESS is Support Surfaces
     expect(other.sales).toBeCloseTo(OTHER, 2);
     expect(wound.sales + skin.sales + other.sales + NON_PRODUCT).toBeCloseTo(all.sales, 2);
     expect(wound.units + skin.units + other.units + 1).toBe(all.units);

@@ -81,10 +81,10 @@ export function parseItemName(fullName: string): ParsedItem {
 }
 
 /** The only Support Surfaces product (with its variants, e.g. -AMZ). */
-export const SUPPORT_SURFACE_SKU = "REMHC3680";
+export const SUPPORT_SURFACE_SKU = "HOMECARE MATTRESS";
 
 /**
- * The product line a SKU belongs to (case-insensitive): REMHC3680 is Support
+ * The product line a SKU belongs to (case-insensitive): HOMECARE MATTRESS is Support
  * Surfaces; otherwise REM or RH is Wound Care, SC is Skincare, and anything
  * else is Other. The sales_lines view applies the same rule in SQL, and gives
  * non-product lines no line at all.

@@ -142,7 +142,7 @@ Every metric is computed in SQL over the `sales_lines` view for the filtered dat
 
 **Non-product items:** the Top SKUs chart, Every SKU table and SKU × customer grid show only lines where `is_product` is true, and their % of $ is computed over product lines only. Totals, the monthly chart and the customer views still include every line, and a note under the SKU table gives the dollars left out (for example "$270,331 in non-product items not shown").
 
-**Product lines:** each product SKU belongs to one line, ignoring case: REMHC3680 (and its variants) is Support Surfaces; otherwise SKUs starting REM or RH are Wound Care, SC is Skincare, and every other product SKU is Other. Picking a line narrows every view, totals included, and leaves non-product items out of all of them. `sales_lines.product_line` holds the line (null for non-product lines).
+**Product lines:** each product SKU belongs to one line, ignoring case: HOMECARE MATTRESS (and its variants) is Support Surfaces; otherwise SKUs starting REM or RH are Wound Care, SC is Skincare, and every other product SKU is Other. Picking a line narrows every view, totals included, and leaves non-product items out of all of them. `sales_lines.product_line` holds the line (null for non-product lines).
 
 **Eaches:** Units × the SKU's `eaches_per_unit` from `sku_conversions`, summed the same way as Units (net of credit memo quantities). A SKU with no conversion counts as 0 eaches and is named in a warning at the top of the dashboard.
 
