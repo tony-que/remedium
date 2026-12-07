@@ -48,6 +48,8 @@ test("admin reads, filters and exports the dashboard", async ({ page }) => {
 
   await page.goto("/forecast");
   await expect(page.getByRole("heading", { name: "Forecast by SKU" })).toBeVisible();
+  await page.goto("/forecast?view=customer");
+  await expect(page.getByRole("heading", { name: "Forecast by customer" })).toBeVisible();
 
   // Receivables: the seed's invoices from October on are open.
   await page.goto("/receivables");
