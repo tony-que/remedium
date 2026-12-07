@@ -84,11 +84,11 @@ describe("productLineOf", () => {
     ["SCAF1003", "skin"],
     ["SCFC0404-3PK-AMZ", "skin"],
     ["SCZP1004", "skin"],
-    ["REMHC3680", "support"],
-    ["remhc3680-AMZ", "support"],
+    ["HOMECARE MATTRESS", "support"],
+    ["homecare mattress-AMZ", "support"],
+    ["REMHC3680", "wound"],
     ["REMEB42803E", "wound"],
-    ["HOMECARE MATTRESS", "other"],
-    ["HOMECARE MATTRESS-AMZ", "other"],
+    ["HOMECARE PILLOW", "other"],
   ] as const)("puts %s in %s", (sku, line) => {
     expect(productLineOf(sku)).toBe(line);
   });
