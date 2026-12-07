@@ -7,13 +7,14 @@ export type Measure = (typeof MEASURES)[number];
 export const INTERVALS = ["month", "week"] as const;
 export type Interval = (typeof INTERVALS)[number];
 
-export const PRODUCT_LINES = ["wound", "skin", "support"] as const;
+export const PRODUCT_LINES = ["wound", "skin", "support", "other"] as const;
 export type ProductLine = (typeof PRODUCT_LINES)[number];
 
 export const PRODUCT_LINE_LABELS: Record<ProductLine, string> = {
   wound: "Wound Care",
   skin: "Skincare",
   support: "Support Surfaces",
+  other: "Other",
 };
 
 export const TIME_ZONE = "America/Chicago";
