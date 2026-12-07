@@ -255,3 +255,13 @@ A **Forecast** tab, open to everyone on the allow-list. Each product SKU's forec
 - **Totals:** forecast cases and sales per month, and for the next 12 months.
 - **Forecast by SKU:** cases sold in each of the 6 months (dollars on hover), the forecast per month in cases and sales, and the next 12 months' totals, highest sales first. SKUs whose sales include pack variants are marked "(packs)".
 - **CSV:** `/api/export/forecast[?line=…]` gives each SKU's 6 months of history (cases and sales), the monthly forecast, and a column pair for each of the next 12 months.
+
+## HCA Implementation
+
+An **HCA Implementation** tab, open to everyone on the allow-list, showing how far each Remedium SKU has been implemented at each HCA supply-chain location.
+
+- **HCA usage:** HCA's file of estimated annual usage in eaches, by division, warehouse location (e.g. NASHVILLE SUPPLY CHAIN), competitor item and Remedium SKU, stored in `hca_usage`. The 12/07/2026 file (418 rows, 18 locations, 15 SKUs) is loaded by migration; admins replace it by uploading a new one as CSV (HCA's column names are read as they are).
+- **Locations ↔ customers:** `hca_location_customers` links any number of QuickBooks customers (individual HCA facilities) to an HCA warehouse location; a customer belongs to at most one location. Admins link them on the admin page, one by one (with suggestions by city name) or from a mapping CSV (`customer`, `warehouse`), matched by exact QuickBooks customer name.
+- **Actuals:** eaches (via the eaches conversion table) sold to a location's customers for each SKU, credit memos netted, since the location's first order of it (go-live), annualized: × 365 ÷ days since go-live, counting at least 90 days.
+- **Status:** Implemented at ≥ 80% of HCA's usage, Partial 20–80%, Not started under 20% or no orders, Not linked when the location has no customer.
+- **Page:** counts by status, the share of HCA usage captured (each location–SKU capped at 100%), a location × SKU heatmap of % of usage, and a detail table filterable by location and status.

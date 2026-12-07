@@ -52,6 +52,37 @@ model Invoice {
   @@map("invoices")
 }
 
+/// HCA's estimated annual usage of Remedium SKUs, in eaches, one row per line
+/// of the file HCA provides (by division, supply-chain location and the
+/// competitor item each SKU replaces). Replaced whole on each upload.
+model HcaUsage {
+  id               BigInt   @id @default(autoincrement())
+  division         String
+  /// HCA's "Warehouse Name", e.g. NASHVILLE SUPPLY CHAIN.
+  location         String
+  sku              String
+  competitorVendor String?  @map("competitor_vendor")
+  competitorItem   String?  @map("competitor_item")
+  annualEaches     Decimal  @map("annual_eaches") @db.Decimal(14, 2)
+  uploadedBy       String   @map("uploaded_by")
+  uploadedAt       DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+
+  @@index([location, sku])
+  @@map("hca_usage")
+}
+
+/// Which QuickBooks customers buy for each HCA location. A customer belongs to at most one location.
+model HcaLocationCustomer {
+  location      String
+  customerQboId String   @map("customer_qbo_id")
+  linkedBy      String   @map("linked_by")
+  linkedAt      DateTime @default(now()) @map("linked_at") @db.Timestamptz(3)
+
+  @@id([location, customerQboId])
+  @@unique([customerQboId])
+  @@map("hca_location_customers")
+}
+
 /// Customer payments (receive payment), for Accounts Receivable: unapplied
 /// amounts are credits on the customer's account, and the links say which
 /// invoices and credit memos each payment was applied to (to rebuild past AR).

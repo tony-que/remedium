@@ -30,6 +30,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/forecast" className="underline underline-offset-4 hover:opacity-80">
               Forecast
             </Link>
+            <Link href="/hca" className="underline underline-offset-4 hover:opacity-80">
+              HCA Implementation
+            </Link>
             {role === "admin" && (
               <Link href="/admin" className="underline underline-offset-4 hover:opacity-80">
                 Admin
