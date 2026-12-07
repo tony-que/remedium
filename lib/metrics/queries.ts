@@ -7,7 +7,7 @@ import { priorYear, type Filters, type Interval, type Measure } from "./filters"
 // browser only formats results. Filter rules (SPEC.md, Calculations):
 // * a customer filter narrows the SKU views; a SKU filter narrows the customer views
 // * totals, the monthly chart and the grid apply both
-// * a product line (Wound Care, Skincare, Support Surfaces) narrows every view
+// * a product line (Wound Care, Skincare, Support Surfaces, Other) narrows every view
 //   and leaves non-product lines out of all of them, totals included
 // * SKU views (top SKUs, SKU table, grid) show product lines only, and their
 //   % of $ is over product lines; totals, months and customer views include every line

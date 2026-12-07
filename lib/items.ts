@@ -80,15 +80,19 @@ export function parseItemName(fullName: string): ParsedItem {
   return { sku, category, baseSku, isAmazonVariant, isPackVariant, isProduct };
 }
 
+/** The only Support Surfaces product (with its variants, e.g. -AMZ). */
+export const SUPPORT_SURFACE_SKU = "REMHC3680";
+
 /**
- * The product line a SKU belongs to, by its first letters (case-insensitive):
- * REM or RH is Wound Care, SC is Skincare, anything else is Support Surfaces.
- * The sales_lines view applies the same rule in SQL, and gives non-product
- * lines no line at all.
+ * The product line a SKU belongs to (case-insensitive): REMHC3680 is Support
+ * Surfaces; otherwise REM or RH is Wound Care, SC is Skincare, and anything
+ * else is Other. The sales_lines view applies the same rule in SQL, and gives
+ * non-product lines no line at all.
  */
-export function productLineOf(sku: string): "wound" | "skin" | "support" {
+export function productLineOf(sku: string): "wound" | "skin" | "support" | "other" {
   const s = sku.trim().toUpperCase();
+  if (s.startsWith(SUPPORT_SURFACE_SKU)) return "support";
   if (s.startsWith("REM") || s.startsWith("RH")) return "wound";
   if (s.startsWith("SC")) return "skin";
-  return "support";
+  return "other";
 }
