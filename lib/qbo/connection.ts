@@ -94,7 +94,7 @@ export async function saveConnection(
     // With synced data but no record of its company, assume it isn't this one.
     const changed = anySynced && previousRealm !== realmId;
     if (changed) {
-      await tx.$executeRaw`TRUNCATE invoice_lines, invoices, items, customers, sync_runs RESTART IDENTITY`;
+      await tx.$executeRaw`TRUNCATE invoice_lines, invoices, payment_links, payments, items, customers, hca_location_customers, sync_runs RESTART IDENTITY`;
     }
     await tx.qboConnection.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data });
     return changed;

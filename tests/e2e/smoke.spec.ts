@@ -43,6 +43,9 @@ test("admin reads, filters and exports the dashboard", async ({ page }) => {
   const cents = rows.reduce((s, r) => s + Math.round(Number(r.split(",")[amountCol]) * 100), 0);
   expect(cents).toBe(57836580);
 
+  await page.goto("/hca");
+  await expect(page.getByRole("heading", { name: "By location and SKU" })).toBeVisible();
+
   await page.goto("/forecast");
   await expect(page.getByRole("heading", { name: "Forecast by SKU" })).toBeVisible();
 

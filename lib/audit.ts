@@ -20,6 +20,9 @@ export type AuditAction =
   | "conversion_deleted"
   | "inventory_sync_succeeded"
   | "inventory_sync_failed"
+  | "hca_usage_replaced"
+  | "hca_location_linked"
+  | "hca_location_unlinked"
   | "usage_uploaded";
 
 export const AUDIT_RETENTION_DAYS = 90;

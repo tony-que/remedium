@@ -198,3 +198,81 @@ export async function uploadUsageAction(_prev: ActionResult | null, fd: FormData
   revalidatePath("/inventory");
   return { ok: true, message: `Monthly usage replaced: ${r.count} SKUs.${r.removed ? ` ${r.removed} SKUs from the old table are no longer listed.` : ""}` };
 }
+
+// ---------------------------------------------------------------------------
+// HCA implementation: usage file and location links
+// ---------------------------------------------------------------------------
+
+const MAX_HCA_BYTES = 2 * 1024 * 1024;
+
+export async function uploadHcaUsageAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const { email: actor } = await requireAdmin();
+  const file = fd.get("file");
+  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose HCA's usage file, saved as CSV." };
+  if (file.size > MAX_HCA_BYTES) return { ok: false, message: "That file is too large (over 2 MB)." };
+  if (/\.xlsx?$/i.test(file.name)) return { ok: false, message: "Save the Excel file as CSV first (File → Save As → CSV), then upload the CSV." };
+  const { parseHcaUsageCsv } = await import("@/lib/hca/usage-file");
+  let rows;
+  try {
+    rows = parseHcaUsageCsv(await file.text());
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : "That file couldn't be read as CSV." };
+  }
+  const { replaceHcaUsage } = await import("@/lib/hca/implementation");
+  const r = await replaceHcaUsage(actor, rows);
+  revalidatePath("/admin");
+  revalidatePath("/hca");
+  return { ok: true, message: `HCA usage replaced: ${r.rows} rows, ${r.locations} locations, ${r.skus} SKUs.` };
+}
+
+export async function linkHcaCustomerAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const { email: actor } = await requireAdmin();
+  const { linkCustomer, unlinkCustomer, HcaError } = await import("@/lib/hca/implementation");
+  const location = String(fd.get("location") ?? "");
+  const customer = String(fd.get("customer") ?? "");
+  if (!location || !customer) return { ok: false, message: "Choose a customer." };
+  try {
+    if (fd.get("op") === "unlink") {
+      await unlinkCustomer(actor, location, customer);
+      revalidatePath("/admin");
+      revalidatePath("/hca");
+      return { ok: true, message: `Unlinked from ${location}.` };
+    }
+    const name = await linkCustomer(actor, location, customer);
+    revalidatePath("/admin");
+    revalidatePath("/hca");
+    return { ok: true, message: `${name} linked to ${location}.` };
+  } catch (e) {
+    if (e instanceof HcaError) return { ok: false, message: e.message };
+    throw e;
+  }
+}
+
+export async function uploadHcaMappingAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
+  const { email: actor } = await requireAdmin();
+  const file = fd.get("file");
+  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose the location mapping file, saved as CSV." };
+  if (file.size > MAX_HCA_BYTES) return { ok: false, message: "That file is too large (over 2 MB)." };
+  if (/\.xlsx?$/i.test(file.name)) return { ok: false, message: "Save the Excel file as CSV first (File → Save As → CSV), then upload the CSV." };
+  const { parseHcaMappingCsv } = await import("@/lib/hca/mapping-file");
+  let rows;
+  try {
+    rows = parseHcaMappingCsv(await file.text());
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : "That file couldn't be read as CSV." };
+  }
+  const { linkFromMapping } = await import("@/lib/hca/implementation");
+  const r = await linkFromMapping(actor, rows);
+  revalidatePath("/admin");
+  revalidatePath("/hca");
+  const list = (xs: string[]) => xs.slice(0, 10).join("; ") + (xs.length > 10 ? `; and ${xs.length - 10} more` : "");
+  const problems = [
+    r.unknownCustomers.length ? `${r.unknownCustomers.length} customer name${r.unknownCustomers.length === 1 ? "" : "s"} not found in QuickBooks: ${list(r.unknownCustomers)}.` : "",
+    r.ambiguous.length ? `${r.ambiguous.length} name${r.ambiguous.length === 1 ? " matches" : "s match"} more than one customer: ${list(r.ambiguous)}.` : "",
+    r.unknownLocations.length ? `${r.unknownLocations.length} warehouse${r.unknownLocations.length === 1 ? " isn't" : "s aren't"} in HCA's usage file: ${list(r.unknownLocations)}.` : "",
+  ].filter(Boolean);
+  return {
+    ok: problems.length === 0,
+    message: `Linked ${r.linked} customer${r.linked === 1 ? "" : "s"}.${problems.length ? ` ${problems.join(" ")} Fix those names in the file (they must match exactly) or link them by hand below.` : ""}`,
+  };
+}

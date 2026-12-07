@@ -7,6 +7,8 @@ import { QboPanel } from "./qbo-panel";
 import { SyncPanel } from "./sync-panel";
 import { ConversionsPanel, ItemsPanel } from "./reference-panels";
 import { InventorySyncPanel, UsagePanel } from "./inventory-panel";
+import { HcaLocationsPanel, HcaMappingUpload, HcaUsageUpload } from "./hca-panel";
+import { suggestCustomers } from "@/lib/hca/implementation";
 import { productSkusWithoutConversion } from "@/lib/reference-data";
 import { prisma } from "@/lib/db";
 
@@ -44,6 +46,20 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     prisma.inventorySyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 10 }),
     prisma.skuUsage.findMany({ orderBy: { sku: "asc" } }),
   ]);
+  const [hcaLocs, hcaLinks, hcaInfo, customerRows] = await Promise.all([
+    prisma.$queryRaw<{ location: string; divisions: string[] }[]>`SELECT location, array_agg(DISTINCT division ORDER BY division) AS divisions FROM hca_usage GROUP BY location ORDER BY location`,
+    prisma.hcaLocationCustomer.findMany(),
+    prisma.hcaUsage.aggregate({ _count: true, _max: { uploadedAt: true, uploadedBy: true } }),
+    prisma.customer.findMany({ where: { active: true }, orderBy: { displayName: "asc" }, select: { qboId: true, displayName: true } }),
+  ]);
+  const customerList = customerRows.map((c) => ({ id: c.qboId, name: c.displayName }));
+  const customerName = new Map(customerList.map((c) => [c.id, c.name]));
+  const hcaLocations = hcaLocs.map((l) => ({
+    name: l.location,
+    divisions: l.divisions.filter(Boolean),
+    customers: hcaLinks.filter((k) => k.location === l.location).map((k) => ({ id: k.customerQboId, name: customerName.get(k.customerQboId) ?? `(customer ${k.customerQboId})` })),
+    suggestions: suggestCustomers(l.location, customerList).slice(0, 15),
+  }));
   const iso = (d?: Date | null) => (d ? d.toISOString() : undefined);
 
   return (
@@ -131,6 +147,29 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           replaces the whole table.
         </p>
         <UsagePanel usage={usage.map((u) => ({ sku: u.sku, monthlyUnits: Number(u.monthlyUnits), updatedBy: u.updatedBy, updatedAt: u.updatedAt.toISOString() }))} />
+      </section>
+
+      <section aria-labelledby="hca-heading" className="flex flex-col gap-2">
+        <h2 id="hca-heading" className="text-lg font-semibold">
+          HCA locations
+        </h2>
+        <p className="text-sm opacity-70">
+          Link each HCA location in HCA&apos;s usage file to the QuickBooks customer (or customers) that buy for it. The HCA
+          Implementation tab counts those customers&apos; sales against HCA&apos;s annual usage. Suggestions are customers
+          whose name contains the location&apos;s city.
+        </p>
+        <h3 className="mt-2 font-medium">Link from a mapping file</h3>
+        <HcaMappingUpload />
+        <h3 className="mt-3 font-medium">Links by location</h3>
+        <HcaLocationsPanel locations={hcaLocations} customers={customerList} />
+        <h3 className="mt-3 font-medium">HCA usage file</h3>
+        <HcaUsageUpload
+          summary={
+            hcaInfo._count
+              ? `${hcaInfo._count} rows loaded${hcaInfo._max.uploadedAt ? ` ${hcaInfo._max.uploadedAt.toLocaleDateString("en-US", { timeZone: "America/Chicago" })}` : ""}${hcaInfo._max.uploadedBy ? ` (${hcaInfo._max.uploadedBy})` : ""}. To update it, save HCA's new Excel file as CSV and upload it here; it replaces the whole table. Links to customers are kept.`
+              : "No HCA usage loaded. Save HCA's Excel file as CSV and upload it here."
+          }
+        />
       </section>
 
       <section aria-labelledby="conv-heading" className="flex flex-col gap-2">
