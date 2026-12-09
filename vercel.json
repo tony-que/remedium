@@ -8,6 +8,10 @@
     {
       "path": "/api/inventory-sync",
       "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/shipments-sync",
+      "schedule": "45 * * * *"
     }
   ]
 }

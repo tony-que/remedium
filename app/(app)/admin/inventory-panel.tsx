@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { syncInventoryAction, uploadUsageAction, type ActionResult } from "./actions";
+import { syncInventoryAction, syncShipmentsAction, uploadUsageAction, type ActionResult } from "./actions";
 
 export interface InventoryRunRow {
   id: string;
@@ -35,17 +35,26 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle:
 
 /** Recent inventory syncs and Refresh inventory. */
 export function InventorySyncPanel({ configured, runs }: { configured: boolean; runs: InventoryRunRow[] }) {
-  const [state, action, pending] = useActionState(async () => syncInventoryAction(), null);
+  return <SyncPanel configured={configured} runs={runs} run={syncInventoryAction} label="Refresh inventory now" countLabel="SKUs" />;
+}
+
+/** Recent shipments syncs and Refresh shipments. `runs[].skus` holds the tracking numbers stored. */
+export function ShipmentSyncPanel({ configured, runs }: { configured: boolean; runs: InventoryRunRow[] }) {
+  return <SyncPanel configured={configured} runs={runs} run={syncShipmentsAction} label="Refresh shipments now" countLabel="Numbers" />;
+}
+
+function SyncPanel({ configured, runs, run, label, countLabel }: { configured: boolean; runs: InventoryRunRow[]; run: () => Promise<ActionResult>; label: string; countLabel: string }) {
+  const [state, action, pending] = useActionState(async () => run(), null);
   return (
     <div className="flex flex-col gap-3">
       {!configured && (
         <p className="rounded-md border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-sm">
-          <span aria-hidden>⚠ </span>Connect QuickBooks above first: stock levels come from QuickBooks quantity on hand.
+          <span aria-hidden>⚠ </span>Connect QuickBooks above first.
         </p>
       )}
       <form action={action}>
         <button type="submit" disabled={pending || !configured} className={btn}>
-          {pending ? "Refreshing…" : "Refresh inventory now"}
+          {pending ? "Refreshing…" : label}
         </button>
       </form>
       <Status state={state} />
@@ -57,7 +66,7 @@ export function InventorySyncPanel({ configured, runs }: { configured: boolean; 
                 <th className="px-3 py-1.5 font-medium">Started</th>
                 <th className="px-3 py-1.5 font-medium">By</th>
                 <th className="px-3 py-1.5 font-medium">Result</th>
-                <th className="px-3 py-1.5 text-right font-medium">SKUs</th>
+                <th className="px-3 py-1.5 text-right font-medium">{countLabel}</th>
               </tr>
             </thead>
             <tbody>

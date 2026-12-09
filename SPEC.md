@@ -266,3 +266,11 @@ An **HCA Implementation** tab, open to everyone on the allow-list, showing how f
 - **Actuals:** eaches (via the eaches conversion table) sold to a location's customers for each SKU, credit memos netted, since the location's first order of it (go-live), annualized: × 365 ÷ days since go-live, counting at least 90 days.
 - **Status:** Implemented at ≥ 80% of HCA's usage, Partial 20–80%, Not started under 20% or no orders, Not linked when the location has no customer.
 - **Page:** counts by status, the share of HCA usage captured (each location–SKU capped at 100%), a location × SKU heatmap of % of usage, and a detail table filterable by location and status.
+
+## Shipments
+
+A page, **Shipments** (`/shipments`), visible to everyone, shows where each shipped order is.
+
+- **Data:** an hourly cron (`/api/shipments-sync`, at :45, plus Refresh shipments now on the admin page) reads QuickBooks invoices dated in the last 60 days and keeps one `shipments` row per tracking number in each invoice's Tracking no. field (several numbers can be separated by commas, semicolons, slashes or new lines; spaces inside a number are dropped). Rows for numbers taken off an invoice, or invoices older than the window, are removed.
+- **Carrier status:** new numbers are registered with 17TRACK (API v2.2, key in `TRACK17_API_KEY`, carrier detected automatically) once each, since registration uses quota; a refused number is offered again after a day. Every registered number not yet delivered is then checked: status, carrier, latest scan, and the carrier's estimated delivery date (a window when the carrier gives one). Delivered numbers aren't checked again. Without the key the page lists numbers with no status.
+- **View:** key numbers (not delivered, out for delivery, late or exceptions, delivered in the last 7 days) and one row per tracking number: invoice (linked to QuickBooks), customer, ship date and carrier, tracking number (linked to 17TRACK's page), status, estimated delivery and latest scan. Exceptions (exception, failed attempt, expired) come first, then shipments past their estimated date, out for delivery, in transit, waiting for the carrier, and delivered last. Filters: not delivered (default), delivered, all.

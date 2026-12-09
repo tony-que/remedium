@@ -456,3 +456,56 @@ model VerificationToken {
   @@id([identifier, token])
   @@map("verification_tokens")
 }
+
+/// One tracking number from a QuickBooks invoice's Tracking no. field, with
+/// what 17TRACK last reported for it. Rebuilt from invoices dated within the
+/// last SHIPMENT_LOOKBACK_DAYS on each shipments sync; 17TRACK fields are kept
+/// across syncs.
+model Shipment {
+  invoiceQboId   String    @map("invoice_qbo_id")
+  trackingNumber String    @map("tracking_number")
+  docNumber      String?   @map("doc_number")
+  customerName   String?   @map("customer_name")
+  txnDate        DateTime  @map("txn_date") @db.Date
+  shipDate       DateTime? @map("ship_date") @db.Date
+  /// The invoice's Ship via, e.g. "UPS Ground".
+  shipVia        String?   @map("ship_via")
+  /// Registered with 17TRACK (registration uses quota, so each number is registered once).
+  registered     Boolean   @default(false)
+  /// Carrier name as 17TRACK identified it.
+  carrier        String?
+  /// 17TRACK main status: NotFound, InfoReceived, InTransit, Expired,
+  /// AvailableForPickup, OutForDelivery, DeliveryFailure, Delivered, Exception.
+  status         String?
+  subStatus      String?   @map("sub_status")
+  etaFrom        DateTime? @map("eta_from") @db.Date
+  etaTo          DateTime? @map("eta_to") @db.Date
+  lastEvent      String?   @map("last_event")
+  lastLocation   String?   @map("last_location")
+  lastEventAt    DateTime? @map("last_event_at") @db.Timestamptz(3)
+  deliveredAt    DateTime? @map("delivered_at") @db.Timestamptz(3)
+  checkedAt      DateTime? @map("checked_at") @db.Timestamptz(3)
+  /// Why 17TRACK refused the number, if it did.
+  error          String?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([invoiceQboId, trackingNumber])
+  @@index([trackingNumber])
+  @@index([txnDate])
+  @@map("shipments")
+}
+
+model ShipmentSyncRun {
+  id          BigInt     @id @default(autoincrement())
+  status      SyncStatus @default(running)
+  triggeredBy String     @map("triggered_by")
+  startedAt   DateTime   @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt  DateTime?  @map("finished_at") @db.Timestamptz(3)
+  /// Tracking numbers stored in this run.
+  shipments   Int        @default(0)
+  note        String?
+  error       String?
+
+  @@index([startedAt])
+  @@map("shipment_sync_runs")
+}

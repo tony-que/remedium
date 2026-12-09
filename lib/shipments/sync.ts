@@ -1,0 +1,241 @@
+import { Prisma } from "@/lib/generated/prisma/client";
+import { prisma } from "@/lib/db";
+import { audit } from "@/lib/audit";
+import { QboClient } from "@/lib/qbo/client";
+import { getAccessToken } from "@/lib/qbo/connection";
+import {
+  ALREADY_REGISTERED,
+  NOT_REGISTERED,
+  parseTrackInfo,
+  splitTrackingNumbers,
+  Track17Client,
+  TRACK17_BATCH,
+  track17Key,
+} from "./track17";
+
+// One shipments sync:
+// 1. Reads QuickBooks invoices dated in the last SHIPMENT_LOOKBACK_DAYS and
+//    keeps one row per tracking number in their Tracking no. field (rows for
+//    numbers removed from an invoice, or invoices gone from the window, are dropped).
+// 2. Registers new numbers with 17TRACK (once each; registration uses quota).
+// 3. Asks 17TRACK for the status and estimated delivery date of every number
+//    not yet delivered. Delivered numbers aren't asked again.
+// The hourly cron and the admin's Refresh shipments both call runShipmentSync();
+// a unique index on shipment_sync_runs lets only one run at a time. Without a
+// 17TRACK key, steps 2 and 3 are skipped and the tab still lists the numbers.
+
+export const SHIPMENT_LOOKBACK_DAYS = 60;
+/** A refused number is offered to 17TRACK again after this long (an invoice may have been corrected). */
+export const RETRY_REFUSED_MS = 24 * 60 * 60 * 1000;
+export const ABANDONED_AFTER_MS = 10 * 60 * 1000;
+
+export interface QboShippedInvoice {
+  Id: string;
+  DocNumber?: string;
+  TxnDate?: string;
+  CustomerRef?: { value?: string; name?: string };
+  ShipDate?: string;
+  TrackingNum?: string;
+  ShipMethodRef?: { value?: string; name?: string };
+}
+
+export interface ShipmentKey {
+  invoiceQboId: string;
+  trackingNumber: string;
+  docNumber: string | null;
+  customerName: string | null;
+  txnDate: string;
+  shipDate: string | null;
+  shipVia: string | null;
+}
+
+/** One row per (invoice, tracking number). */
+export function shipmentKeys(invoices: QboShippedInvoice[]): ShipmentKey[] {
+  const out: ShipmentKey[] = [];
+  for (const inv of invoices) {
+    if (!inv.TxnDate) continue;
+    for (const n of splitTrackingNumbers(inv.TrackingNum)) {
+      out.push({
+        invoiceQboId: inv.Id,
+        trackingNumber: n,
+        docNumber: inv.DocNumber ?? null,
+        customerName: inv.CustomerRef?.name ?? null,
+        txnDate: inv.TxnDate.slice(0, 10),
+        shipDate: inv.ShipDate ? inv.ShipDate.slice(0, 10) : null,
+        shipVia: (inv.ShipMethodRef?.name || inv.ShipMethodRef?.value || "").trim() || null,
+      });
+    }
+  }
+  return out;
+}
+
+export interface ShipmentSyncOptions {
+  /** "cron", or the email of the admin who pressed Refresh shipments. */
+  trigger: string;
+  /** Test seams. */
+  fetchImpl?: typeof fetch;
+  trackFetch?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => Date;
+  pageSize?: number;
+  env?: Record<string, string | undefined>;
+}
+
+export type ShipmentSyncResult =
+  | { status: "busy"; runningSince: Date }
+  | { status: "succeeded" | "failed"; runId: bigint; shipments: number; note: string | null; error: string | null };
+
+const chunks = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+const day = (d: string) => new Date(`${d}T00:00:00Z`);
+
+export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<ShipmentSyncResult> {
+  const now = opts.now ?? (() => new Date());
+  await prisma.shipmentSyncRun.updateMany({
+    where: { status: "running", startedAt: { lt: new Date(now().getTime() - ABANDONED_AFTER_MS) } },
+    data: { status: "failed", finishedAt: now(), error: "Abandoned: the run stopped without finishing (timed out or crashed)." },
+  });
+  let runId: bigint;
+  try {
+    runId = (await prisma.shipmentSyncRun.create({ data: { triggeredBy: opts.trigger, startedAt: now() } })).id;
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      const running = await prisma.shipmentSyncRun.findFirst({ where: { status: "running" } });
+      return { status: "busy", runningSince: running?.startedAt ?? now() };
+    }
+    throw err;
+  }
+
+  try {
+    // 1. Tracking numbers from QuickBooks invoices.
+    const conn = await getAccessToken({ fetchImpl: opts.fetchImpl, now });
+    let token = conn.accessToken;
+    const qbo = new QboClient({
+      realmId: conn.realmId,
+      apiBase: conn.apiBase,
+      fetchImpl: opts.fetchImpl,
+      sleep: opts.sleep,
+      pageSize: opts.pageSize,
+      getToken: async (force) => {
+        if (force) token = (await getAccessToken({ force: true, fetchImpl: opts.fetchImpl, now })).accessToken;
+        return token;
+      },
+    });
+    const since = new Date(now().getTime() - SHIPMENT_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const invoices: QboShippedInvoice[] = [];
+    for await (const page of qbo.queryAll<QboShippedInvoice>("Invoice", `TxnDate >= '${since}'`)) invoices.push(...page);
+    const keys = shipmentKeys(invoices);
+    const withTracking = new Set(keys.map((k) => k.invoiceQboId)).size;
+
+    const existing = await prisma.shipment.findMany({ select: { invoiceQboId: true, trackingNumber: true } });
+    const wanted = new Set(keys.map((k) => `${k.invoiceQboId}\u0000${k.trackingNumber}`));
+    const stale = existing.filter((e) => !wanted.has(`${e.invoiceQboId}\u0000${e.trackingNumber}`));
+    for (const part of chunks(stale, 200)) {
+      await prisma.shipment.deleteMany({ where: { OR: part.map((s) => ({ invoiceQboId: s.invoiceQboId, trackingNumber: s.trackingNumber })) } });
+    }
+    for (const part of chunks(keys, 50)) {
+      await prisma.$transaction(
+        part.map((k) => {
+          const fields = {
+            docNumber: k.docNumber,
+            customerName: k.customerName,
+            txnDate: day(k.txnDate),
+            shipDate: k.shipDate ? day(k.shipDate) : null,
+            shipVia: k.shipVia,
+          };
+          return prisma.shipment.upsert({
+            where: { invoiceQboId_trackingNumber: { invoiceQboId: k.invoiceQboId, trackingNumber: k.trackingNumber } },
+            create: { invoiceQboId: k.invoiceQboId, trackingNumber: k.trackingNumber, ...fields },
+            update: fields,
+          });
+        }),
+      );
+    }
+    // A number already tracked on another invoice row needs no new registration.
+    const known = await prisma.shipment.findMany({ where: { registered: true }, select: { trackingNumber: true }, distinct: ["trackingNumber"] });
+    if (known.length) {
+      await prisma.shipment.updateMany({ where: { registered: false, trackingNumber: { in: known.map((k) => k.trackingNumber) } }, data: { registered: true, error: null } });
+    }
+
+    const notes = [`${invoices.length} invoices read, ${withTracking} with tracking numbers, ${new Set(keys.map((k) => k.trackingNumber)).size} numbers`];
+    const key = track17Key(opts.env);
+    if (!key) {
+      notes.push("17TRACK key not set (TRACK17_API_KEY), so no delivery dates");
+    } else {
+      const t17 = new Track17Client(key, { fetchImpl: opts.trackFetch, sleep: opts.sleep });
+
+      // 2. Register numbers 17TRACK doesn't know yet.
+      const retryBefore = new Date(now().getTime() - RETRY_REFUSED_MS);
+      const toRegister = (
+        await prisma.shipment.findMany({
+          where: { registered: false, OR: [{ error: null }, { checkedAt: null }, { checkedAt: { lt: retryBefore } }] },
+          select: { trackingNumber: true },
+          distinct: ["trackingNumber"],
+        })
+      ).map((r) => r.trackingNumber);
+      let registered = 0;
+      let refused = 0;
+      for (const batch of chunks(toRegister, TRACK17_BATCH)) {
+        const r = await t17.register(batch);
+        const ok = [...r.accepted.map((a) => a.number), ...r.rejected.filter((x) => x.error?.code === ALREADY_REGISTERED).map((x) => x.number)];
+        if (ok.length) await prisma.shipment.updateMany({ where: { trackingNumber: { in: ok } }, data: { registered: true, error: null } });
+        registered += ok.length;
+        for (const x of r.rejected.filter((x) => x.error?.code !== ALREADY_REGISTERED)) {
+          refused++;
+          await prisma.shipment.updateMany({
+            where: { trackingNumber: x.number },
+            data: { error: (x.error?.message || `refused (code ${x.error?.code ?? "?"})`).slice(0, 300), checkedAt: now() },
+          });
+        }
+      }
+
+      // 3. Status and estimated delivery for every number not yet delivered.
+      const toCheck = (
+        await prisma.shipment.findMany({
+          where: { registered: true, OR: [{ status: null }, { status: { not: "Delivered" } }] },
+          select: { trackingNumber: true },
+          distinct: ["trackingNumber"],
+        })
+      ).map((r) => r.trackingNumber);
+      let updated = 0;
+      for (const batch of chunks(toCheck, TRACK17_BATCH)) {
+        const r = await t17.getTrackInfo(batch);
+        for (const a of r.accepted) {
+          const p = parseTrackInfo(a.track_info);
+          await prisma.shipment.updateMany({
+            where: { trackingNumber: a.number },
+            data: {
+              status: p.status,
+              subStatus: p.subStatus,
+              carrier: p.carrier,
+              etaFrom: p.etaFrom ? day(p.etaFrom) : null,
+              etaTo: p.etaTo ? day(p.etaTo) : null,
+              lastEvent: p.lastEvent,
+              lastLocation: p.lastLocation,
+              lastEventAt: p.lastEventAt,
+              deliveredAt: p.deliveredAt,
+              checkedAt: now(),
+              error: null,
+            },
+          });
+          updated++;
+        }
+        for (const x of r.rejected) {
+          // 17TRACK lost the registration: register it again next run.
+          const data = x.error?.code === NOT_REGISTERED ? { registered: false, error: null } : { error: (x.error?.message || "refused").slice(0, 300), checkedAt: now() };
+          await prisma.shipment.updateMany({ where: { trackingNumber: x.number }, data });
+        }
+      }
+      notes.push(`${registered} registered with 17TRACK${refused ? `, ${refused} refused` : ""}, ${updated} updated`);
+    }
+
+    const note = notes.join("; ");
+    await prisma.shipmentSyncRun.update({ where: { id: runId }, data: { status: "succeeded", finishedAt: now(), shipments: keys.length, note } });
+    await audit(opts.trigger, "shipment_sync_succeeded", { runId: runId.toString(), shipments: keys.length });
+    return { status: "succeeded", runId, shipments: keys.length, note, error: null };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    await prisma.shipmentSyncRun.update({ where: { id: runId }, data: { status: "failed", finishedAt: now(), error: error.slice(0, 1000) } });
+    await audit(opts.trigger, "shipment_sync_failed", { runId: runId.toString(), error: error.slice(0, 300) });
+    return { status: "failed", runId, shipments: 0, note: null, error };
+  }
+}
