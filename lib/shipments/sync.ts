@@ -142,11 +142,13 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
     const since = new Date(now().getTime() - SHIPMENT_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
     const invoices: QboShippedInvoice[] = [];
     const where = `TxnDate >= '${since}'`;
+    let enhanced = true;
     try {
       // Every custom field too, in case tracking numbers are kept in one.
       for await (const page of qbo.queryAll<QboShippedInvoice>("Invoice", where, "", { include: "enhancedAllCustomFields" })) invoices.push(...page);
     } catch (e) {
       if (!(e instanceof QboApiError) || e.status !== 400) throw e;
+      enhanced = false;
       invoices.length = 0;
       for await (const page of qbo.queryAll<QboShippedInvoice>("Invoice", where)) invoices.push(...page);
     }
@@ -186,9 +188,12 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
 
     const builtIn = invoices.filter((i) => i.TrackingNum?.trim()).length;
     const fieldNames = [...new Set(invoices.flatMap((i) => (i.CustomField ?? []).filter((f) => f.StringValue?.trim()).map((f) => f.Name || "?")))];
+    // Every custom field QuickBooks sent, filled or not, with its type: to trace a field that never comes through.
+    const allFields = [...new Set(invoices.flatMap((i) => (i.CustomField ?? []).map((f) => `${f.Name || `#${f.DefinitionId ?? "?"}`} (${f.Type ?? "?"})`)))];
     const notes = [
       `${invoices.length} invoices since ${since}, ${withTracking} with tracking numbers (${builtIn} in Tracking no.), ${new Set(keys.map((k) => k.trackingNumber)).size} numbers`,
       `invoice custom fields in use: ${fieldNames.length ? fieldNames.slice(0, 6).join(", ") : "none"}`,
+      `custom fields QuickBooks sent: ${allFields.length ? allFields.slice(0, 10).join(", ") : "none"}${enhanced ? "" : " (all-fields request refused; legacy fields only)"}`,
     ];
     const key = track17Key(opts.env);
     if (!key) {
