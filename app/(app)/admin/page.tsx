@@ -6,7 +6,8 @@ import { AllowList } from "./allow-list";
 import { QboPanel } from "./qbo-panel";
 import { SyncPanel } from "./sync-panel";
 import { ConversionsPanel, ItemsPanel } from "./reference-panels";
-import { InventorySyncPanel, UsagePanel } from "./inventory-panel";
+import { InventorySyncPanel, ShipmentSyncPanel, UsagePanel } from "./inventory-panel";
+import { track17Key } from "@/lib/shipments/track17";
 import { HcaLocationsPanel, HcaMappingUpload, HcaUsageUpload } from "./hca-panel";
 import { suggestCustomers } from "@/lib/hca/implementation";
 import { productSkusWithoutConversion } from "@/lib/reference-data";
@@ -42,9 +43,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     prisma.skuConversion.findMany({ orderBy: { sku: "asc" } }),
     productSkusWithoutConversion(),
   ]);
-  const [inventoryRuns, usage] = await Promise.all([
+  const [inventoryRuns, usage, shipmentRuns] = await Promise.all([
     prisma.inventorySyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 10 }),
     prisma.skuUsage.findMany({ orderBy: { sku: "asc" } }),
+    prisma.shipmentSyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 10 }),
   ]);
   const [hcaLocs, hcaLinks, hcaInfo, customerRows] = await Promise.all([
     prisma.$queryRaw<{ location: string; divisions: string[] }[]>`SELECT location, array_agg(DISTINCT division ORDER BY division) AS divisions FROM hca_usage GROUP BY location ORDER BY location`,
@@ -131,6 +133,29 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             startedAt: r.startedAt.toISOString(),
             finishedAt: r.finishedAt?.toISOString() ?? null,
             skus: r.skus,
+            note: r.note,
+            error: r.error,
+          }))}
+        />
+      </section>
+
+      <section aria-labelledby="ship-heading" className="flex flex-col gap-2">
+        <h2 id="ship-heading" className="text-lg font-semibold">
+          Shipments
+        </h2>
+        <p className="text-sm opacity-70">
+          Every hour, tracking numbers are read from the Tracking no. field of recent QuickBooks invoices and checked with 17TRACK.
+          {track17Key() ? " The 17TRACK key is set." : " The 17TRACK key isn't set yet: add TRACK17_API_KEY in Vercel to get delivery dates."}
+        </p>
+        <ShipmentSyncPanel
+          configured={status.connected && !status.environmentMismatch}
+          runs={shipmentRuns.map((r) => ({
+            id: r.id.toString(),
+            status: r.status,
+            triggeredBy: r.triggeredBy,
+            startedAt: r.startedAt.toISOString(),
+            finishedAt: r.finishedAt?.toISOString() ?? null,
+            skus: r.shipments,
             note: r.note,
             error: r.error,
           }))}

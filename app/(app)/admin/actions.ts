@@ -177,6 +177,17 @@ export async function syncInventoryAction(): Promise<ActionResult> {
   return { ok: true, message: `Inventory updated: ${r.skus} stock-tracked SKUs from QuickBooks${r.note ? ` (${r.note})` : ""}.` };
 }
 
+export async function syncShipmentsAction(): Promise<ActionResult> {
+  const { email: actor } = await requireAdmin();
+  const { runShipmentSync } = await import("@/lib/shipments/sync");
+  const r = await runShipmentSync({ trigger: actor });
+  revalidatePath("/admin");
+  revalidatePath("/shipments");
+  if (r.status === "busy") return { ok: false, message: "A shipments sync is already running." };
+  if (r.status === "failed") return { ok: false, message: `Shipments sync failed: ${r.error}` };
+  return { ok: true, message: `Shipments updated: ${r.shipments} tracking numbers${r.note ? ` (${r.note})` : ""}.` };
+}
+
 /** Max upload size for the usage file: far more than a few hundred SKUs need. */
 const MAX_USAGE_BYTES = 512 * 1024;
 
