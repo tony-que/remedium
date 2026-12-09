@@ -41,6 +41,15 @@ export interface QboShippedInvoice {
   CustomField?: QboCustomField[];
 }
 
+/** A custom field holding the customer's PO number: "P.O. Number", "PO #", "Customer PO", "Purchase Order"… */
+const PO_FIELD = /(^|[^a-z])p\.?\s*o\.?(?![a-z])|purchase\s*order/i;
+
+/** The customer's PO number from the invoice's custom fields, if any. */
+export function customerPoOf(inv: QboShippedInvoice): string | null {
+  const f = (inv.CustomField ?? []).find((c) => PO_FIELD.test(c.Name ?? "") && !/track/i.test(c.Name ?? "") && c.StringValue?.trim());
+  return f?.StringValue?.trim().slice(0, 100) ?? null;
+}
+
 /** The invoice's tracking text: the built-in Tracking no. field, plus any custom field named like "Tracking". */
 export function trackingText(inv: QboShippedInvoice): string {
   const custom = (inv.CustomField ?? []).filter((f) => /track/i.test(f.Name ?? "") && f.StringValue?.trim()).map((f) => f.StringValue!.trim());
@@ -51,6 +60,7 @@ export interface ShipmentKey {
   invoiceQboId: string;
   trackingNumber: string;
   docNumber: string | null;
+  customerPo: string | null;
   customerName: string | null;
   txnDate: string;
   shipDate: string | null;
@@ -67,6 +77,7 @@ export function shipmentKeys(invoices: QboShippedInvoice[]): ShipmentKey[] {
         invoiceQboId: inv.Id,
         trackingNumber: n,
         docNumber: inv.DocNumber ?? null,
+        customerPo: customerPoOf(inv),
         customerName: inv.CustomerRef?.name ?? null,
         txnDate: inv.TxnDate.slice(0, 10),
         shipDate: inv.ShipDate ? inv.ShipDate.slice(0, 10) : null,
@@ -153,6 +164,7 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
         part.map((k) => {
           const fields = {
             docNumber: k.docNumber,
+            customerPo: k.customerPo,
             customerName: k.customerName,
             txnDate: day(k.txnDate),
             shipDate: k.shipDate ? day(k.shipDate) : null,

@@ -31,6 +31,7 @@ const STATUS_LABEL: Record<string, string> = {
 export interface ShipmentRow {
   invoiceQboId: string;
   docNumber: string | null;
+  customerPo: string | null;
   customerName: string | null;
   txnDate: string;
   shipDate: string | null;
@@ -68,6 +69,7 @@ export async function shipmentRows(today: string): Promise<ShipmentRow[]> {
     return {
       invoiceQboId: s.invoiceQboId,
       docNumber: s.docNumber,
+      customerPo: s.customerPo,
       customerName: s.customerName,
       txnDate: ymd(s.txnDate)!,
       shipDate: ymd(s.shipDate),

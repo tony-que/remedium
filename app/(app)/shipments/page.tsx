@@ -121,7 +121,7 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
             <table className="w-full min-w-[64rem] text-left text-sm">
               <thead className="sticky top-0 bg-surface text-secondary">
                 <tr className="border-b border-line">
-                  <th className={th}>Invoice</th>
+                  <th className={th}>Invoice / PO#</th>
                   <th className={th}>Customer</th>
                   <th className={th}>Shipped</th>
                   <th className={th}>Tracking number</th>
@@ -137,6 +137,7 @@ export default async function ShipmentsPage({ searchParams }: { searchParams: Pr
                       <a href={`https://app.qbo.intuit.com/app/invoice?txnId=${encodeURIComponent(r.invoiceQboId)}`} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
                         {r.docNumber ?? r.invoiceQboId}
                       </a>
+                      {r.customerPo && <p className="text-xs">PO {r.customerPo}</p>}
                       <p className="text-xs text-muted">{dayLabel(r.txnDate)}</p>
                     </td>
                     <td className={td}>{r.customerName ?? "—"}</td>

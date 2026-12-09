@@ -465,6 +465,8 @@ model Shipment {
   invoiceQboId   String    @map("invoice_qbo_id")
   trackingNumber String    @map("tracking_number")
   docNumber      String?   @map("doc_number")
+  /// The customer's PO number, from an invoice custom field named like "P.O. Number".
+  customerPo     String?   @map("customer_po")
   customerName   String?   @map("customer_name")
   txnDate        DateTime  @map("txn_date") @db.Date
   shipDate       DateTime? @map("ship_date") @db.Date
