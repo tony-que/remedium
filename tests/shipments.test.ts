@@ -3,7 +3,7 @@ import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { saveConnection } from "@/lib/qbo/connection";
 import type { QboDoc } from "@/lib/qbo/mappers";
-import { runShipmentSync, shipmentKeys } from "@/lib/shipments/sync";
+import { customerPoOf, runShipmentSync, shipmentKeys } from "@/lib/shipments/sync";
 import { shipmentRows, stateOf } from "@/lib/shipments/queries";
 import { ALREADY_REGISTERED, parseTrackInfo, splitTrackingNumbers, type Track17Info } from "@/lib/shipments/track17";
 import { FakeQbo } from "./helpers/fake-qbo";
@@ -67,6 +67,21 @@ describe("stateOf", () => {
     [null, null, "pending"],
   ] as const)("%s with ETA %s is %s", (status, eta, want) => {
     expect(stateOf(status, eta, "2026-11-20")).toBe(want);
+  });
+});
+
+describe("customerPoOf", () => {
+  it.each([
+    ["P.O. Number", "4500123"],
+    ["PO #", "4500123"],
+    ["Customer PO", "4500123"],
+    ["PO Number", "4500123"],
+    ["Purchase Order", "4500123"],
+    ["Sales Rep", null],
+    ["Port", null],
+    ["Tracking PO", null],
+  ] as const)("reads a field named %s", (name, want) => {
+    expect(customerPoOf({ Id: "1", CustomField: [{ Name: name, StringValue: " 4500123 " }] })).toBe(want);
   });
 });
 
@@ -134,6 +149,7 @@ function invoice(id: string, date: string, tracking?: string) {
     ShipDate: date,
     ShipMethodRef: { value: "FedEx", name: "FedEx" },
     TrackingNum: tracking,
+    CustomField: [{ Name: "P.O. Number", StringValue: `PO-${id}` }],
   } as QboDoc);
 }
 
@@ -193,6 +209,7 @@ describe("shipments sync", () => {
     expect(reg.sort()).toEqual(["1Z999AA10123456784", "772899181234", "BADNUMBER123"]);
     expect(t17.calls.every((c) => c.key === "key-1")).toBe(true);
 
+    expect((await prisma.shipment.findFirstOrThrow({ where: { invoiceQboId: "1" } })).customerPo).toBe("PO-1");
     const fedex = await prisma.shipment.findMany({ where: { trackingNumber: "772899181234" } });
     expect(fedex).toHaveLength(2);
     for (const s of fedex) {
