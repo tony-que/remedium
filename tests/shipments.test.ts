@@ -71,14 +71,16 @@ describe("stateOf", () => {
 });
 
 describe("shipmentKeys", () => {
-  it("makes one row per number and reads ship date and ship via", () => {
+  it("makes one row per number, from Tracking no. or a custom tracking field, and reads ship date and ship via", () => {
     const keys = shipmentKeys([
       { Id: "1", DocNumber: "1001", TxnDate: "2026-11-01", CustomerRef: { value: "c1", name: "Mercy" }, ShipDate: "2026-11-02", ShipMethodRef: { value: "UPS", name: "UPS" }, TrackingNum: "1Z999AA10123456784, 1Z999AA10123456785" },
       { Id: "2", TxnDate: "2026-11-01" },
+      { Id: "3", TxnDate: "2026-11-01", CustomField: [{ Name: "Tracking Number", StringValue: "9400111899223197428490" }, { Name: "PO", StringValue: "12345678" }] },
     ]);
     expect(keys.map((k) => [k.invoiceQboId, k.trackingNumber, k.shipVia, k.shipDate])).toEqual([
       ["1", "1Z999AA10123456784", "UPS", "2026-11-02"],
       ["1", "1Z999AA10123456785", "UPS", "2026-11-02"],
+      ["3", "9400111899223197428490", null, null],
     ]);
   });
 });

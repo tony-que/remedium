@@ -1,7 +1,8 @@
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { QboClient } from "@/lib/qbo/client";
+import { QboApiError, QboClient } from "@/lib/qbo/client";
+import type { QboCustomField } from "@/lib/inventory/purchase-orders";
 import { getAccessToken } from "@/lib/qbo/connection";
 import {
   ALREADY_REGISTERED,
@@ -37,6 +38,13 @@ export interface QboShippedInvoice {
   ShipDate?: string;
   TrackingNum?: string;
   ShipMethodRef?: { value?: string; name?: string };
+  CustomField?: QboCustomField[];
+}
+
+/** The invoice's tracking text: the built-in Tracking no. field, plus any custom field named like "Tracking". */
+export function trackingText(inv: QboShippedInvoice): string {
+  const custom = (inv.CustomField ?? []).filter((f) => /track/i.test(f.Name ?? "") && f.StringValue?.trim()).map((f) => f.StringValue!.trim());
+  return [inv.TrackingNum?.trim(), ...custom].filter(Boolean).join(", ");
 }
 
 export interface ShipmentKey {
@@ -54,7 +62,7 @@ export function shipmentKeys(invoices: QboShippedInvoice[]): ShipmentKey[] {
   const out: ShipmentKey[] = [];
   for (const inv of invoices) {
     if (!inv.TxnDate) continue;
-    for (const n of splitTrackingNumbers(inv.TrackingNum)) {
+    for (const n of splitTrackingNumbers(trackingText(inv))) {
       out.push({
         invoiceQboId: inv.Id,
         trackingNumber: n,
@@ -122,7 +130,15 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
     });
     const since = new Date(now().getTime() - SHIPMENT_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
     const invoices: QboShippedInvoice[] = [];
-    for await (const page of qbo.queryAll<QboShippedInvoice>("Invoice", `TxnDate >= '${since}'`)) invoices.push(...page);
+    const where = `TxnDate >= '${since}'`;
+    try {
+      // Every custom field too, in case tracking numbers are kept in one.
+      for await (const page of qbo.queryAll<QboShippedInvoice>("Invoice", where, "", { include: "enhancedAllCustomFields" })) invoices.push(...page);
+    } catch (e) {
+      if (!(e instanceof QboApiError) || e.status !== 400) throw e;
+      invoices.length = 0;
+      for await (const page of qbo.queryAll<QboShippedInvoice>("Invoice", where)) invoices.push(...page);
+    }
     const keys = shipmentKeys(invoices);
     const withTracking = new Set(keys.map((k) => k.invoiceQboId)).size;
 
@@ -156,7 +172,12 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
       await prisma.shipment.updateMany({ where: { registered: false, trackingNumber: { in: known.map((k) => k.trackingNumber) } }, data: { registered: true, error: null } });
     }
 
-    const notes = [`${invoices.length} invoices read, ${withTracking} with tracking numbers, ${new Set(keys.map((k) => k.trackingNumber)).size} numbers`];
+    const builtIn = invoices.filter((i) => i.TrackingNum?.trim()).length;
+    const fieldNames = [...new Set(invoices.flatMap((i) => (i.CustomField ?? []).filter((f) => f.StringValue?.trim()).map((f) => f.Name || "?")))];
+    const notes = [
+      `${invoices.length} invoices since ${since}, ${withTracking} with tracking numbers (${builtIn} in Tracking no.), ${new Set(keys.map((k) => k.trackingNumber)).size} numbers`,
+      `invoice custom fields in use: ${fieldNames.length ? fieldNames.slice(0, 6).join(", ") : "none"}`,
+    ];
     const key = track17Key(opts.env);
     if (!key) {
       notes.push("17TRACK key not set (TRACK17_API_KEY), so no delivery dates");
