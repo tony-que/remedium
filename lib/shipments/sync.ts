@@ -299,6 +299,7 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
         distinct: ["trackingNumber"],
       });
       let updated = 0;
+      let waiting = 0;
       for (const batch of chunks(toCheck, TRACK17_BATCH)) {
         const r = await t17.getTrackInfo(batch.map((n) => ({ number: n.trackingNumber, carrier: n.carrierKey })));
         for (const a of r.accepted) {
@@ -323,13 +324,19 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
           updated++;
         }
         for (const x of r.rejected) {
-          // 17TRACK lost the registration: register it again next run.
-          const data = x.error?.code === NOT_REGISTERED ? { registered: false, error: null } : { error: (x.error?.message || "refused").slice(0, 300), checkedAt: now() };
+          // 17TRACK lost the registration: register it again next run. Anything else
+          // ("No tracking information at this time") means 17TRACK hasn't heard from
+          // the carrier yet: the number stays registered and is asked about again next run.
+          const data =
+            x.error?.code === NOT_REGISTERED
+              ? { registered: false, error: null }
+              : { error: null, checkedAt: now(), subStatus: (x.error?.message || "No tracking information yet").slice(0, 200) };
           await prisma.shipment.updateMany({ where: { trackingNumber: x.number }, data });
+          waiting++;
         }
       }
       if (moved) notes.push(`${moved} moved to the carrier Ship via names`);
-      notes.push(`${registered} registered with 17TRACK${refused ? `, ${refused} refused` : ""}, ${updated} updated`);
+      notes.push(`${registered} registered with 17TRACK${refused ? `, ${refused} refused` : ""}, ${updated} updated${waiting ? `, ${waiting} with no carrier information yet` : ""}`);
     }
 
     const note = notes.join("; ");

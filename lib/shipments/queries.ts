@@ -74,7 +74,13 @@ export async function shipmentRows(today: string): Promise<ShipmentRow[]> {
       trackingNumber: s.trackingNumber,
       carrier: s.carrier,
       state: stateOf(s.status, etaTo, today),
-      statusLabel: s.error ? "Not trackable" : s.status ? (STATUS_LABEL[s.status] ?? s.status) : s.registered ? "Waiting for first update" : "Not checked yet",
+      statusLabel: s.error
+        ? "Not trackable"
+        : s.status
+          ? (STATUS_LABEL[s.status] ?? s.status)
+          : s.registered
+            ? "Waiting for carrier information"
+            : "Not checked yet",
       etaFrom: ymd(s.etaFrom),
       etaTo,
       lastEvent: s.lastEvent,
