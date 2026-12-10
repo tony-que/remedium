@@ -40,7 +40,8 @@ const dec = (n: number | undefined, places: number) => (Number.isFinite(n) ? (n 
 
 /** The item lines of one bill or vendor credit, as rows to store. */
 export function billLines(docType: PurchaseDocType, d: QboPurchaseDoc): BillLineRow[] {
-  if (!d.TxnDate) return [];
+  const date = d.TxnDate;
+  if (!date) return [];
   const out: BillLineRow[] = [];
   (d.Line ?? []).forEach((l, i) => {
     const det = l.ItemBasedExpenseLineDetail;
@@ -51,7 +52,7 @@ export function billLines(docType: PurchaseDocType, d: QboPurchaseDoc): BillLine
       docType,
       docQboId: d.Id,
       docNumber: d.DocNumber ?? null,
-      txnDate: new Date(`${d.TxnDate.slice(0, 10)}T00:00:00Z`),
+      txnDate: new Date(`${date.slice(0, 10)}T00:00:00Z`),
       vendorQboId: d.VendorRef?.value ?? "(none)",
       vendorName: d.VendorRef?.name ?? null,
       lineNum: Number(l.Id) || i + 1,

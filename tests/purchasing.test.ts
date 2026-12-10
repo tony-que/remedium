@@ -27,7 +27,7 @@ function purchase(id: string, date: string, vendor: [string, string], lines: Lin
     Line: lines.map((l, i) =>
       l[0] === "account"
         ? { Id: String(i + 1), DetailType: "AccountBasedExpenseLineDetail", Amount: l[1], AccountBasedExpenseLineDetail: { AccountRef: { value: "80", name: "Freight In" } } }
-        : { Id: String(i + 1), DetailType: "ItemBasedExpenseLineDetail", Amount: l[2], Description: `line ${i + 1}`, ItemBasedExpenseLineDetail: { ItemRef: { value: l[0], name: `X:${l[0]}` }, Qty: l[1], UnitPrice: l[2] / l[1] } },
+        : { Id: String(i + 1), DetailType: "ItemBasedExpenseLineDetail", Amount: l[2], Description: `line ${i + 1}`, ItemBasedExpenseLineDetail: { ItemRef: { value: l[0], name: `X:${l[0]}` }, Qty: l[1], UnitPrice: (l[2] as number) / l[1] } },
     ),
   };
 }
