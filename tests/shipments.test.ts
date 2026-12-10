@@ -153,6 +153,8 @@ class Fake17 {
   /** PRO numbers 17TRACK only accepts with the right carrier ID. */
   needsCarrier = new Map<string, number>();
   carrierOf = new Map<string, number>();
+  /** Registered numbers the carrier hasn't reported on yet. */
+  noInfo = new Set<string>();
   calls: { path: string; numbers: string[]; key: string | null; carriers: (number | undefined)[] }[] = [];
   fetch: typeof fetch = async (input, init) => {
     const url = String(input);
@@ -179,6 +181,7 @@ class Fake17 {
           accepted.push({ number: n, carrier: this.carrierOf.get(n) ?? 100003 });
         }
       } else if (!this.registered.has(n)) rejected.push({ number: n, error: { code: -18019902, message: "not registered" } });
+      else if (this.noInfo.has(n)) rejected.push({ number: n, error: { code: -18019909, message: "No tracking information at this time." } });
       else accepted.push({ number: n, carrier: this.carrierOf.get(n), track_info: this.info.get(n) ?? { latest_status: { status: "NotFound" } } });
     }
     return new Response(JSON.stringify({ code: 0, data: { accepted, rejected } }), { status: 200, headers: { "content-type": "application/json" } });
@@ -336,5 +339,22 @@ describe("shipments sync", () => {
     const moved = t17.calls.find((c) => c.path === "changecarrier")!;
     expect(moved.numbers).toEqual(["888777666"]);
     expect((await prisma.shipment.findFirstOrThrow({ where: { trackingNumber: "888777666" } })).carrierKey).toBe(4242);
+  });
+
+  it("keeps a number with no carrier information yet as waiting, not untrackable, and asks again", async () => {
+    t17.noInfo.add("123450001");
+    invoice("9", "2026-11-20", "123450001", "AAA Cooper");
+    await sync();
+    const s1 = await prisma.shipment.findFirstOrThrow({ where: { trackingNumber: "123450001" } });
+    expect([s1.registered, s1.error, s1.subStatus]).toEqual([true, null, "No tracking information at this time."]);
+    expect((await shipmentRows("2026-11-20")).find((r) => r.trackingNumber === "123450001")!.statusLabel).toBe("Waiting for carrier information");
+
+    t17.noInfo.delete("123450001");
+    t17.info.set("123450001", { latest_status: { status: "InTransit" }, time_metrics: { estimated_delivery_date: { from: "2026-11-24", to: "2026-11-24" } } });
+    t17.calls = [];
+    await sync();
+    expect(t17.calls.filter((c) => c.path === "register")).toEqual([]);
+    const s2 = await prisma.shipment.findFirstOrThrow({ where: { trackingNumber: "123450001" } });
+    expect([s2.status, s2.etaFrom?.toISOString().slice(0, 10)]).toEqual(["InTransit", "2026-11-24"]);
   });
 });
