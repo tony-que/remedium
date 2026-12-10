@@ -46,18 +46,18 @@ export interface QboShippedInvoice {
 /** A custom field holding the customer's PO number: "P.O. Number", "PO #", "Customer PO", "Purchase Order"… */
 const PO_FIELD = /(^|[^a-z])p\.?\s*o\.?(?![a-z])|purchase\s*order/i;
 
-/** "PO# 4500123", "P.O. 4500123", "PO Number: 4500123" in free text. */
-const PO_IN_TEXT = /(?:^|[^a-z])(?:p\.?\s*o\.?|purchase\s*order)\s*(?:#|no\.?|num(?:ber)?)?\s*[:#-]?\s*([a-z0-9][a-z0-9./-]*[a-z0-9]|[a-z0-9])/i;
+/** A leading "PO#", "P.O. No.:", "Customer PO -" label, dropped from the note. */
+const PO_LABEL = /^(?:customer\s*)?(?:p\.?\s*o\.?(?![a-z])|purchase\s*order)\s*(?:#|no\.?|num(?:ber)?)?\s*[:#-]?\s*/i;
 
-/** The customer's PO number from the invoice's "Note to customer", where Remedium writes it. */
+/**
+ * The customer's PO number from the invoice's "Note to customer", where
+ * Remedium writes it: the note's first non-empty line, less any "PO#" label.
+ */
 export function poFromNote(note: string | null | undefined): string | null {
-  const text = note?.trim();
-  if (!text) return null;
-  const m = text.match(PO_IN_TEXT);
-  if (m && /\d/.test(m[1])) return m[1].slice(0, 60);
-  // A bare PO number on the first line ("4500123", "MERCY-88812").
-  const line = text.split(/\r?\n/)[0].trim();
-  return line.length <= 40 && /\d/.test(line) ? line : null;
+  const line = (note ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+  if (!line) return null;
+  const po = line.replace(PO_LABEL, "").trim() || line;
+  return po.slice(0, 60);
 }
 
 /** The customer's PO number: from "Note to customer", else a custom field named like "P.O. Number". */
@@ -205,11 +205,13 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
     }
 
     const builtIn = invoices.filter((i) => i.TrackingNum?.trim()).length;
+    const withNote = invoices.filter((i) => i.CustomerMemo?.value?.trim());
     const fieldNames = [...new Set(invoices.flatMap((i) => (i.CustomField ?? []).filter((f) => f.StringValue?.trim()).map((f) => f.Name || "?")))];
     // Every custom field QuickBooks sent, filled or not, with its type: to trace a field that never comes through.
     const allFields = [...new Set(invoices.flatMap((i) => (i.CustomField ?? []).map((f) => `${f.Name || `#${f.DefinitionId ?? "?"}`} (${f.Type ?? "?"})`)))];
     const notes = [
       `${invoices.length} invoices since ${since}, ${withTracking} with tracking numbers (${builtIn} in Tracking no.), ${new Set(keys.map((k) => k.trackingNumber)).size} numbers`,
+      `${withNote.length} with a Note to customer${withNote.length ? ` (e.g. ${withNote.slice(0, 3).map((i) => JSON.stringify(i.CustomerMemo!.value!.trim().slice(0, 40))).join(", ")})` : ""}`,
       `invoice custom fields in use: ${fieldNames.length ? fieldNames.slice(0, 6).join(", ") : "none"}`,
       `custom fields QuickBooks sent: ${allFields.length ? allFields.slice(0, 10).join(", ") : "none"}${enhanced ? "" : " (all-fields request refused; legacy fields only)"}`,
     ];
