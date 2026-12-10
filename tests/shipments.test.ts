@@ -3,7 +3,7 @@ import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { saveConnection } from "@/lib/qbo/connection";
 import type { QboDoc } from "@/lib/qbo/mappers";
-import { customerPoOf, runShipmentSync, shipmentKeys } from "@/lib/shipments/sync";
+import { customerPoOf, poFromNote, runShipmentSync, shipmentKeys } from "@/lib/shipments/sync";
 import { shipmentRows, stateOf } from "@/lib/shipments/queries";
 import { ALREADY_REGISTERED, parseTrackInfo, splitTrackingNumbers, type Track17Info } from "@/lib/shipments/track17";
 import { FakeQbo } from "./helpers/fake-qbo";
@@ -67,6 +67,27 @@ describe("stateOf", () => {
     [null, null, "pending"],
   ] as const)("%s with ETA %s is %s", (status, eta, want) => {
     expect(stateOf(status, eta, "2026-11-20")).toBe(want);
+  });
+});
+
+describe("poFromNote", () => {
+  it.each([
+    [undefined, null],
+    ["", null],
+    ["4500123", "4500123"],
+    ["  MERCY-88812  ", "MERCY-88812"],
+    ["PO# 4500123", "4500123"],
+    ["P.O. 4500123", "4500123"],
+    ["PO Number: 4500-123", "4500-123"],
+    ["Customer PO #4500123\nThank you for your business!", "4500123"],
+    ["Thank you for your business and have a great day!", null],
+    ["Please remit payment within 30 days of the invoice date, thanks", null],
+  ] as const)("reads %j", (note, want) => {
+    expect(poFromNote(note)).toBe(want);
+  });
+
+  it("prefers Note to customer over a custom field", () => {
+    expect(customerPoOf({ Id: "1", CustomerMemo: { value: "PO# 777123" }, CustomField: [{ Name: "PO #", StringValue: "1" }] })).toBe("777123");
   });
 });
 
@@ -149,7 +170,7 @@ function invoice(id: string, date: string, tracking?: string) {
     ShipDate: date,
     ShipMethodRef: { value: "FedEx", name: "FedEx" },
     TrackingNum: tracking,
-    CustomField: [{ Name: "P.O. Number", StringValue: `PO-${id}` }],
+    CustomerMemo: { value: `PO# 45${id}0` },
   } as QboDoc);
 }
 
@@ -209,7 +230,7 @@ describe("shipments sync", () => {
     expect(reg.sort()).toEqual(["1Z999AA10123456784", "772899181234", "BADNUMBER123"]);
     expect(t17.calls.every((c) => c.key === "key-1")).toBe(true);
 
-    expect((await prisma.shipment.findFirstOrThrow({ where: { invoiceQboId: "1" } })).customerPo).toBe("PO-1");
+    expect((await prisma.shipment.findFirstOrThrow({ where: { invoiceQboId: "1" } })).customerPo).toBe("4510");
     const fedex = await prisma.shipment.findMany({ where: { trackingNumber: "772899181234" } });
     expect(fedex).toHaveLength(2);
     for (const s of fedex) {
