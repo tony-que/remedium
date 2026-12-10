@@ -1,7 +1,7 @@
 "use client";
 
 import { activePreset, INTERVALS, MEASURES, PRESET_LABELS, PRODUCT_LINE_LABELS, PRODUCT_LINES, presetRange, type Preset } from "@/lib/metrics/filters";
-import { MEASURE_LABEL } from "@/components/format";
+import { measureLabel } from "@/lib/metrics/vocab";
 import { useNav } from "./nav";
 
 const PRESETS: Preset[] = ["ytd", "last90", "lastYear", "samePeriodLastYear"];
@@ -12,7 +12,7 @@ const segBase = "px-3 py-1.5 text-sm font-medium first:rounded-l-md last:rounded
 
 /** The one row of controls above everything they scope. */
 export function FiltersBar({ today, customerLabel }: { today: string; customerLabel: string | null }) {
-  const { filters: f, update } = useNav();
+  const { filters: f, update, vocab } = useNav();
   const active = activePreset(f, today);
 
   return (
@@ -87,7 +87,7 @@ export function FiltersBar({ today, customerLabel }: { today: string; customerLa
                 onClick={() => update({ measure: m })}
                 className={`${segBase} ${on ? "z-10 border-foreground bg-foreground text-background" : "bg-surface hover:bg-foreground/5"}`}
               >
-                {MEASURE_LABEL[m]}
+                {measureLabel(m, vocab)}
               </button>
             );
           })}
@@ -128,8 +128,8 @@ export function FiltersBar({ today, customerLabel }: { today: string; customerLa
         </label>
         {f.customer && (
           <span className={chipClass}>
-            <span className="text-muted">Customer</span> {customerLabel ?? f.customer}
-            <button type="button" onClick={() => update({ customer: null })} aria-label="Clear customer filter" className="-mr-1 rounded-full px-1 text-secondary hover:text-foreground">
+            <span className="text-muted">{vocab.party}</span> {customerLabel ?? f.customer}
+            <button type="button" onClick={() => update({ customer: null })} aria-label={`Clear ${vocab.partyLower} filter`} className="-mr-1 rounded-full px-1 text-secondary hover:text-foreground">
               ✕
             </button>
           </span>

@@ -121,6 +121,7 @@ function SortableTable<T>({
 
 export function SkuTable({ rows, nonProductSales, exportHref }: { rows: SkuRow[]; nonProductSales: number; exportHref: string }) {
   const nav = useNav();
+  const v = nav.vocab;
   const columns: Column<SkuRow>[] = useMemo(
     () => [
       { key: "sku", label: "SKU", sortValue: (r) => r.sku, render: (r) => (
@@ -137,11 +138,11 @@ export function SkuTable({ rows, nonProductSales, exportHref }: { rows: SkuRow[]
         : r.mixedConversion ? <span className="text-muted" title="Variants with different conversions">mixed</span>
         : qty(r.eachesPerUnit ?? 0) },
       { key: "eaches", label: "Eaches", numeric: true, sortValue: (r) => r.eaches, render: (r) => qty(r.eaches) },
-      { key: "sales", label: "Sales $", numeric: true, sortValue: (r) => r.sales, render: (r) => money(r.sales) },
-      { key: "avg", label: "Avg price", numeric: true, sortValue: (r) => r.avgPrice, render: (r) => (r.avgPrice === null ? "" : money(r.avgPrice)) },
+      { key: "sales", label: v.money, numeric: true, sortValue: (r) => r.sales, render: (r) => money(r.sales) },
+      { key: "avg", label: v.avg, numeric: true, sortValue: (r) => r.avgPrice, render: (r) => (r.avgPrice === null ? "" : money(r.avgPrice)) },
       { key: "pct", label: "% of $", numeric: true, sortValue: (r) => r.pctOfSales, render: (r) => pct(r.pctOfSales) },
     ],
-    [],
+    [v],
   );
   const anyPacks = rows.some((r) => r.mixesPacks);
   return (
@@ -171,17 +172,18 @@ export function SkuTable({ rows, nonProductSales, exportHref }: { rows: SkuRow[]
 
 export function CustomerTable({ rows, exportHref }: { rows: CustomerRow[]; exportHref: string }) {
   const nav = useNav();
+  const v = nav.vocab;
   const columns: Column<CustomerRow>[] = useMemo(
     () => [
-      { key: "customer", label: "Customer", sortValue: (r) => r.customer, render: (r) => r.customer, className: "max-w-[18rem]" },
+      { key: "customer", label: v.party, sortValue: (r) => r.customer, render: (r) => r.customer, className: "max-w-[18rem]" },
       { key: "units", label: "Cases", numeric: true, sortValue: (r) => r.units, render: (r) => qty(r.units) },
       { key: "eaches", label: "Eaches", numeric: true, sortValue: (r) => r.eaches, render: (r) => qty(r.eaches) },
-      { key: "sales", label: "Sales $", numeric: true, sortValue: (r) => r.sales, render: (r) => money(r.sales) },
-      { key: "invoices", label: "Invoices", numeric: true, sortValue: (r) => r.invoices, render: (r) => qty(r.invoices) },
-      { key: "skus", label: "SKUs bought", numeric: true, sortValue: (r) => r.skusBought, render: (r) => qty(r.skusBought) },
+      { key: "sales", label: v.money, numeric: true, sortValue: (r) => r.sales, render: (r) => money(r.sales) },
+      { key: "invoices", label: v.docs, numeric: true, sortValue: (r) => r.invoices, render: (r) => qty(r.invoices) },
+      { key: "skus", label: v.partySkus, numeric: true, sortValue: (r) => r.skusBought, render: (r) => qty(r.skusBought) },
       { key: "pct", label: "% of $", numeric: true, sortValue: (r) => r.pctOfSales, render: (r) => pct(r.pctOfSales) },
     ],
-    [],
+    [v],
   );
   return (
     <div className="flex flex-col gap-2">
@@ -192,7 +194,7 @@ export function CustomerTable({ rows, exportHref }: { rows: CustomerRow[]; expor
         selectedKey={nav.filters.customer}
         onSelect={nav.toggleCustomer}
         initialSort="sales"
-        caption="Every customer"
+        caption={`Every ${v.partyLower}`}
         sticky
       />
       <div className="flex justify-end text-xs text-muted">

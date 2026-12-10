@@ -8,7 +8,7 @@ import type { QboBill, QboPurchaseOrder } from "@/lib/inventory/purchase-orders"
 // * STARTPOSITION / MAXRESULTS paging and SELECT COUNT(*)
 // * CDC returns records changed since a time, deleted ones as tombstones
 
-type Entity = "Invoice" | "CreditMemo" | "Item" | "Customer" | "PurchaseOrder" | "Bill" | "Payment";
+type Entity = "Invoice" | "CreditMemo" | "Item" | "Customer" | "PurchaseOrder" | "Bill" | "VendorCredit" | "Payment";
 
 export class FakeQbo {
   invoices = new Map<string, QboDoc>();
@@ -17,6 +17,7 @@ export class FakeQbo {
   customers = new Map<string, QboCustomer>();
   purchaseOrders = new Map<string, QboPurchaseOrder>();
   bills = new Map<string, QboBill>();
+  vendorCredits = new Map<string, QboBill>();
   payments = new Map<string, QboPayment>();
   /** Deleted documents: entity, id, when. */
   tombstones: { entity: Entity; id: string; at: Date }[] = [];
@@ -54,6 +55,7 @@ export class FakeQbo {
       Customer: this.customers,
       PurchaseOrder: this.purchaseOrders,
       Bill: this.bills,
+      VendorCredit: this.vendorCredits,
       Payment: this.payments,
     }[entity];
   }

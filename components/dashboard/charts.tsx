@@ -3,8 +3,9 @@
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { PeriodRow } from "@/lib/metrics/queries";
 import type { Interval } from "@/lib/metrics/filters";
-import { compactMeasure, dayLabel, formatMeasure, MEASURE_LABEL, money, monthLabel, qty, type MeasureKey } from "@/components/format";
+import { compactMeasure, dayLabel, formatMeasure, money, monthLabel, qty, type MeasureKey } from "@/components/format";
 import { useNav } from "./nav";
+import { measureLabel } from "@/lib/metrics/vocab";
 
 // Single-series bar charts: one blue, no legend (the card title names the
 // measure), hairline grid, 24px max bar, 4px rounded data end. Tooltips lead
@@ -36,7 +37,8 @@ export function PeriodChart({
   from: string;
   to: string;
 }) {
-  if (rows.length === 0) return <p className="py-10 text-center text-sm text-muted">No sales in this range.</p>;
+  const { vocab } = useNav();
+  if (rows.length === 0) return <p className="py-10 text-center text-sm text-muted">{vocab.none} in this range.</p>;
   const multiYear = new Set(rows.map((r) => r.period.slice(0, 4))).size > 1;
   const weekly = interval === "week";
   const tick = (p: string) => (weekly ? dayLabel(p, false) : monthLabel(p, multiYear));
@@ -88,7 +90,7 @@ export function PeriodChart({
               );
             }}
           />
-          <Bar dataKey={measure} name={MEASURE_LABEL[measure]} fill="var(--series-1)" radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+          <Bar dataKey={measure} name={measureLabel(measure, vocab)} fill="var(--series-1)" radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>

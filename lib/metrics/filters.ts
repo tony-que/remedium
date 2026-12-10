@@ -36,6 +36,8 @@ export interface Filters {
   interval: Interval;
   /** Product line (by SKU prefix), or null for all lines. A line leaves out non-product items everywhere. */
   line: ProductLine | null;
+  /** Sales (invoices) or purchases (bills); set by the page, not the query string. Default sales. */
+  source?: "sales" | "purchases";
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;

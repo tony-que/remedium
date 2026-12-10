@@ -15,14 +15,18 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
   const gate = await apiGate("viewer");
   if (gate instanceof NextResponse) return gate;
   const { kind } = await params;
-  const f = parseFilters(req.nextUrl.searchParams, todayCentral());
+  const buying = req.nextUrl.searchParams.get("source") === "purchases";
+  const f = { ...parseFilters(req.nextUrl.searchParams, todayCentral()), source: buying ? ("purchases" as const) : ("sales" as const) };
+  // Column names: the Purchasing tab's exports say vendor / spend / bills.
+  const party = buying ? "vendor" : "customer";
+  const dollars = buying ? "spend" : "sales";
   let header: string[];
   let rows: string[][];
-  let name = `remedium-${kind}-${f.from}-to-${f.to}.csv`;
+  let name = `remedium-${buying ? "purchasing-" : ""}${kind}-${f.from}-to-${f.to}.csv`;
 
   switch (kind) {
     case "lines": {
-      header = ["date", "type", "doc_number", "customer", "sku", "base_sku", "category", "is_product", "description", "qty", "unit_price", "amount", "eaches_per_unit", "eaches"];
+      header = ["date", "type", "doc_number", party, "sku", "base_sku", "category", "is_product", "description", "qty", "unit_price", "amount", "eaches_per_unit", "eaches"];
       rows = (await flatLines(f)).map((l) => [
         csvCell(l.txnDate), csvCell(l.docType), csvCell(l.docNumber), csvCell(l.customer), csvCell(l.sku), csvCell(l.baseSku),
         csvCell(l.category), csvCell(l.isProduct), csvCell(l.description), decimalCell(l.qty), decimalCell(l.unitPrice),
@@ -31,7 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
       break;
     }
     case "skus": {
-      header = ["sku", "category", "description", "cases", "eaches_per_case", "eaches", "sales", "avg_price", "pct_of_product_sales", "mixes_cases_and_packs"];
+      header = ["sku", "category", "description", "cases", "eaches_per_case", "eaches", dollars, buying ? "avg_cost" : "avg_price", buying ? "pct_of_spend" : "pct_of_product_sales", "mixes_cases_and_packs"];
       rows = (await skuTable(f)).rows
         .sort((a, b) => b.sales - a.sales)
         .map((r) => [
@@ -42,7 +46,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
       break;
     }
     case "customers": {
-      header = ["customer", "cases", "eaches", "sales", "invoices", "skus_bought", "pct_of_sales"];
+      header = [party, "cases", "eaches", dollars, buying ? "bills" : "invoices", buying ? "skus_supplied" : "skus_bought", `pct_of_${dollars}`];
       rows = (await customerTable(f))
         .sort((a, b) => b.sales - a.sales)
         .map((r) => [csvCell(r.customer), csvCell(r2(r.units)), csvCell(r2(r.eaches)), csvCell(r2(r.sales)), csvCell(r.invoices), csvCell(r.skusBought), csvCell(r1(r.pctOfSales))]);
@@ -50,14 +54,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
     }
     case "grid": {
       const g = await grid(f);
-      header = ["customer", ...g.skus];
+      header = [party, ...g.skus];
       rows = g.rows.map((r) => [csvCell(r.customer), ...g.skus.map((s) => csvCell(r2(r.cells[s] ?? 0)))]);
       break;
     }
     case "months":
     case "weeks": {
       const weekly = kind === "weeks";
-      header = [weekly ? "week_starting" : "month", "sales", "cases", "eaches"];
+      header = [weekly ? "week_starting" : "month", dollars, "cases", "eaches"];
       rows = (await byPeriod(f, weekly ? "week" : "month")).map((r) => [csvCell(weekly ? r.period : r.period.slice(0, 7)), csvCell(r2(r.sales)), csvCell(r2(r.units)), csvCell(r2(r.eaches))]);
       break;
     }
