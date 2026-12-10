@@ -265,7 +265,7 @@ An **HCA Implementation** tab, open to everyone on the allow-list, showing how f
 - **Locations ↔ customers:** `hca_location_customers` links any number of QuickBooks customers (individual HCA facilities) to an HCA warehouse location; a customer belongs to at most one location. Admins link them on the admin page, one by one (with suggestions by city name) or from a mapping CSV (`customer`, `warehouse`), matched by exact QuickBooks customer name.
 - **Actuals:** eaches (via the eaches conversion table) sold to a location's customers for each SKU, credit memos netted, since the location's first order of it (go-live), annualized: × 365 ÷ days since go-live, counting at least 90 days.
 - **Status:** Implemented at ≥ 80% of HCA's usage, Partial 20–80%, Not started under 20% or no orders, Not linked when the location has no customer.
-- **Page:** counts by status, the share of HCA usage captured (each location–SKU capped at 100%), a location × SKU heatmap of % of usage with a Total column per location and a Total row per SKU (purchases ÷ usage over the row or column, each cell capped at 100%, unlinked locations left out; the corner is the overall figure), and a detail table filterable by location and status.
+- **Page:** counts by status, the share of HCA usage captured (each location–SKU capped at 100%), a location × SKU heatmap of % of usage with a Total column per location (far right) and a Total row per SKU (bottom) (purchases ÷ usage over the row or column, each cell capped at 100%, unlinked locations left out; the corner is the overall figure), and a detail table filterable by location and status.
 
 ## Shipments
 
