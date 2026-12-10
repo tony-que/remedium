@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 
-// The Shipments tab: one row per tracking number, grouped by where it stands.
+// The Shipments tab: one row per tracking number, newest ship date first.
 
 export type ShipmentState = "problem" | "late" | "out" | "transit" | "pending" | "delivered";
 
@@ -12,9 +12,6 @@ export const STATE_LABEL: Record<ShipmentState, string> = {
   pending: "Waiting for carrier",
   delivered: "Delivered",
 };
-
-/** Problems first, delivered last. */
-const ORDER: ShipmentState[] = ["problem", "late", "out", "transit", "pending", "delivered"];
 
 const STATUS_LABEL: Record<string, string> = {
   NotFound: "Not found yet",
@@ -88,12 +85,13 @@ export async function shipmentRows(today: string): Promise<ShipmentRow[]> {
       error: s.error,
     };
   });
-  const rank = (r: ShipmentRow) => ORDER.indexOf(r.state);
-  return out.sort((a, b) => {
-    if (rank(a) !== rank(b)) return rank(a) - rank(b);
-    if (a.state === "delivered") return (b.deliveredAt?.getTime() ?? 0) - (a.deliveredAt?.getTime() ?? 0);
-    const ea = a.etaFrom ?? "9999";
-    const eb = b.etaFrom ?? "9999";
-    return ea !== eb ? ea.localeCompare(eb) : b.txnDate.localeCompare(a.txnDate);
-  });
+  // Newest ship date first (invoice date when no ship date), then newest invoice, then tracking number.
+  const shipped = (r: ShipmentRow) => r.shipDate ?? r.txnDate;
+  return out.sort(
+    (a, b) =>
+      shipped(b).localeCompare(shipped(a)) ||
+      b.txnDate.localeCompare(a.txnDate) ||
+      (b.docNumber ?? "").localeCompare(a.docNumber ?? "", undefined, { numeric: true }) ||
+      a.trackingNumber.localeCompare(b.trackingNumber),
+  );
 }

@@ -243,10 +243,10 @@ describe("shipments sync", () => {
 
     const rows = await shipmentRows("2026-11-19");
     expect(rows.map((x) => [x.trackingNumber, x.state])).toEqual([
-      ["772899181234", "transit"],
-      ["772899181234", "transit"],
-      ["BADNUMBER123", "pending"],
-      ["1Z999AA10123456784", "delivered"],
+      ["BADNUMBER123", "pending"], // shipped Nov 15
+      ["1Z999AA10123456784", "delivered"], // Nov 12
+      ["772899181234", "transit"], // Nov 12
+      ["772899181234", "transit"], // Nov 10
     ]);
     expect(rows.find((x) => x.trackingNumber === "BADNUMBER123")!.statusLabel).toBe("Not trackable");
   });
