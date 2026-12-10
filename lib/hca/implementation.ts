@@ -53,6 +53,29 @@ export function statusOf(pct: number | null, linked: boolean): HcaStatus {
   return pct >= IMPLEMENTED_AT ? "implemented" : "partial";
 }
 
+export interface HcaTotal {
+  /** HCA annual usage over the cells counted (linked locations only). */
+  expected: number;
+  /** Annualized purchases, each cell counted up to its own usage. */
+  captured: number;
+  /** captured ÷ expected; null when nothing is counted. */
+  pct: number | null;
+  status: HcaStatus;
+}
+
+/**
+ * Overall implementation for a set of cells (a location's row, a SKU's column, or
+ * all): annualized purchases ÷ HCA usage, each cell capped at 100% so buying extra
+ * of one SKU doesn't hide another that isn't bought. Unlinked locations don't count.
+ */
+export function totalOf(cells: HcaCell[]): HcaTotal {
+  const counted = cells.filter((c) => c.status !== "not_linked");
+  const expected = counted.reduce((t, c) => t + c.expected, 0);
+  const captured = counted.reduce((t, c) => t + Math.min(c.annualized, c.expected), 0);
+  const pct = expected > 0 ? captured / expected : null;
+  return { expected, captured, pct, status: statusOf(pct, counted.length > 0) };
+}
+
 /** Eaches since go-live scaled to a year (at least MIN_DAYS counted). */
 export function annualize(eaches: number, goLive: string | null, today: string): number {
   if (!goLive) return 0;
