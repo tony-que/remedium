@@ -56,9 +56,13 @@ const totalTitle = (label: string, t: HcaTotal) =>
     ? `${label}\nNot linked to a QuickBooks customer`
     : `${label}\n${n0.format(t.captured)} of ${n0.format(t.expected)} eaches a year (each SKU counted up to 100%)`;
 
-function TotalCell({ label, t, strong }: { label: string; t: HcaTotal; strong?: boolean }) {
+/** `edge`: a cell of the Total column, set off by a line on its left. */
+function TotalCell({ label, t, strong, edge }: { label: string; t: HcaTotal; strong?: boolean; edge?: boolean }) {
   return (
-    <td title={totalTitle(label, t)} className={`rounded px-1.5 py-1 tabular ${CELL[t.status]} ${strong ? "font-bold" : "font-semibold"}`}>
+    <td
+      title={totalTitle(label, t)}
+      className={`rounded px-1.5 py-1 tabular ${CELL[t.status]} ${strong ? "font-bold" : "font-semibold"} ${edge ? "border-l-2 border-line" : ""}`}
+    >
       {t.status === "not_linked" ? "·" : pctText(t.pct ?? 0)}
     </td>
   );
@@ -139,19 +143,12 @@ export default async function HcaPage({ searchParams }: { searchParams: Promise<
             <thead className="sticky top-0 z-10 bg-surface text-secondary">
               <tr>
                 <th className="px-2 py-1.5 text-left font-medium">Location</th>
-                <th className="border-r-2 border-line px-1.5 py-1.5 font-semibold text-foreground [writing-mode:vertical-rl] rotate-180">Total</th>
                 {skus.map((s) => (
                   <th key={s} className="px-1 py-1.5 font-medium [writing-mode:vertical-rl] rotate-180">
                     {s}
                   </th>
                 ))}
-              </tr>
-              <tr>
-                <td className="whitespace-nowrap border-b-2 border-line px-2 py-1 text-left text-sm font-semibold text-foreground">Total</td>
-                <TotalCell label="All HCA locations" t={totalOf(cells)} strong />
-                {skus.map((s) => (
-                  <TotalCell key={s} label={`${s}, all locations`} t={totalOf(cells.filter((c) => c.sku === s))} />
-                ))}
+                <th className="border-l-2 border-line px-1.5 py-1.5 font-semibold text-foreground [writing-mode:vertical-rl] rotate-180">Total</th>
               </tr>
             </thead>
             <tbody>
@@ -163,7 +160,6 @@ export default async function HcaPage({ searchParams }: { searchParams: Promise<
                     </Link>
                     {l.customers.length === 0 && <span className="ml-1 text-xs text-muted">(not linked)</span>}
                   </td>
-                  <TotalCell label={`${l.name}, all SKUs`} t={totalOf(cells.filter((c) => c.location === l.name))} />
                   {skus.map((s) => {
                     const c = cellOf.get(`${l.name}|${s}`);
                     if (!c) return <td key={s} className="px-1 py-1 text-muted" />;
@@ -173,9 +169,19 @@ export default async function HcaPage({ searchParams }: { searchParams: Promise<
                       </td>
                     );
                   })}
+                  <TotalCell label={`${l.name}, all SKUs`} t={totalOf(cells.filter((c) => c.location === l.name))} edge />
                 </tr>
               ))}
             </tbody>
+            <tfoot className="sticky bottom-0 z-10 bg-surface">
+              <tr>
+                <td className="whitespace-nowrap border-t-2 border-line px-2 py-1 text-left text-sm font-semibold">Total</td>
+                {skus.map((s) => (
+                  <TotalCell key={s} label={`${s}, all locations`} t={totalOf(cells.filter((c) => c.sku === s))} />
+                ))}
+                <TotalCell label="All HCA locations" t={totalOf(cells)} strong edge />
+              </tr>
+            </tfoot>
           </table>
         </div>
         <div className="flex flex-wrap gap-3 text-xs text-secondary">
