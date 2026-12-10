@@ -1,7 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { annualize, hcaImplementation, linkCustomer, linkFromMapping, locationWords, replaceHcaUsage, statusOf, suggestCustomers } from "@/lib/hca/implementation";
+import {
+  annualize,
+  hcaImplementation,
+  linkCustomer,
+  linkFromMapping,
+  locationWords,
+  replaceHcaUsage,
+  statusOf,
+  suggestCustomers,
+  totalOf,
+  type HcaCell,
+} from "@/lib/hca/implementation";
 import { parseHcaUsageCsv } from "@/lib/hca/usage-file";
 import { parseHcaMappingCsv } from "@/lib/hca/mapping-file";
 
@@ -33,6 +44,17 @@ describe("HCA files", () => {
 });
 
 describe("rules", () => {
+  it("totals a row or column: each cell capped at its usage, unlinked locations left out", () => {
+    const cell = (expected: number, annualized: number, status: HcaCell["status"] = "partial"): HcaCell => ({
+      location: "L", sku: "S", divisions: [], expected, goLive: "2026-01-01", eachesSinceGoLive: 0, annualized, pct: annualized / expected, status, missingConversion: false,
+    });
+    // 150 of 100 counts as 100; 20 of 100 as 20; the unlinked 1000 not at all → 120 / 200.
+    const t = totalOf([cell(100, 150, "implemented"), cell(100, 20), cell(1000, 0, "not_linked")]);
+    expect([t.expected, t.captured, t.pct, t.status]).toEqual([200, 120, 0.6, "partial"]);
+    expect(totalOf([cell(100, 0, "not_linked")]).status).toBe("not_linked");
+    expect(totalOf([cell(100, 90, "implemented")]).status).toBe("implemented");
+  });
+
   it("annualizes from go-live, counting at least 90 days", () => {
     expect(annualize(500, "2026-06-10", TODAY)).toBeCloseTo((500 * 365) / 181, 6);
     expect(annualize(500, "2026-12-01", TODAY)).toBeCloseTo((500 * 365) / 90, 6);

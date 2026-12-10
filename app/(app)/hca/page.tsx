@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireViewer } from "@/lib/access";
 import { todayCentral } from "@/lib/metrics/filters";
-import { hcaImplementation, IMPLEMENTED_AT, MIN_DAYS, PARTIAL_AT, STATUS_LABEL, type HcaCell, type HcaStatus } from "@/lib/hca/implementation";
+import { hcaImplementation, IMPLEMENTED_AT, MIN_DAYS, PARTIAL_AT, STATUS_LABEL, totalOf, type HcaCell, type HcaStatus, type HcaTotal } from "@/lib/hca/implementation";
 import { dayLabel } from "@/components/format";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +50,19 @@ const title = (c: HcaCell) =>
   `${c.location} · ${c.sku}\nHCA annual usage: ${n0.format(c.expected)} eaches\n` +
   (c.goLive ? `First order ${c.goLive}; ${n0.format(c.eachesSinceGoLive)} eaches since, ${n0.format(c.annualized)} a year` : "No orders yet") +
   (c.missingConversion ? "\nSome sales have no eaches conversion" : "");
+
+const totalTitle = (label: string, t: HcaTotal) =>
+  t.status === "not_linked"
+    ? `${label}\nNot linked to a QuickBooks customer`
+    : `${label}\n${n0.format(t.captured)} of ${n0.format(t.expected)} eaches a year (each SKU counted up to 100%)`;
+
+function TotalCell({ label, t, strong }: { label: string; t: HcaTotal; strong?: boolean }) {
+  return (
+    <td title={totalTitle(label, t)} className={`rounded px-1.5 py-1 tabular ${CELL[t.status]} ${strong ? "font-bold" : "font-semibold"}`}>
+      {t.status === "not_linked" ? "·" : pctText(t.pct ?? 0)}
+    </td>
+  );
+}
 
 export default async function HcaPage({ searchParams }: { searchParams: Promise<Params> }) {
   const { role } = await requireViewer();
@@ -126,10 +139,18 @@ export default async function HcaPage({ searchParams }: { searchParams: Promise<
             <thead className="sticky top-0 z-10 bg-surface text-secondary">
               <tr>
                 <th className="px-2 py-1.5 text-left font-medium">Location</th>
+                <th className="border-r-2 border-line px-1.5 py-1.5 font-semibold text-foreground [writing-mode:vertical-rl] rotate-180">Total</th>
                 {skus.map((s) => (
                   <th key={s} className="px-1 py-1.5 font-medium [writing-mode:vertical-rl] rotate-180">
                     {s}
                   </th>
+                ))}
+              </tr>
+              <tr>
+                <td className="whitespace-nowrap border-b-2 border-line px-2 py-1 text-left text-sm font-semibold text-foreground">Total</td>
+                <TotalCell label="All HCA locations" t={totalOf(cells)} strong />
+                {skus.map((s) => (
+                  <TotalCell key={s} label={`${s}, all locations`} t={totalOf(cells.filter((c) => c.sku === s))} />
                 ))}
               </tr>
             </thead>
@@ -142,6 +163,7 @@ export default async function HcaPage({ searchParams }: { searchParams: Promise<
                     </Link>
                     {l.customers.length === 0 && <span className="ml-1 text-xs text-muted">(not linked)</span>}
                   </td>
+                  <TotalCell label={`${l.name}, all SKUs`} t={totalOf(cells.filter((c) => c.location === l.name))} />
                   {skus.map((s) => {
                     const c = cellOf.get(`${l.name}|${s}`);
                     if (!c) return <td key={s} className="px-1 py-1 text-muted" />;
@@ -163,6 +185,7 @@ export default async function HcaPage({ searchParams }: { searchParams: Promise<
             </Link>
           ))}
           <span>Blank: not in HCA&apos;s usage for that location.</span>
+          <span>Totals: purchases ÷ HCA usage over the row or column, each SKU counted up to 100%.</span>
         </div>
       </Card>
 
@@ -230,7 +253,8 @@ export default async function HcaPage({ searchParams }: { searchParams: Promise<
           </li>
           <li>
             Implemented: annualized purchases at {Math.round(IMPLEMENTED_AT * 100)}% or more of HCA&apos;s usage. Partial: {Math.round(PARTIAL_AT * 100)}–{Math.round(IMPLEMENTED_AT * 100)}%. Not started: under{" "}
-            {Math.round(PARTIAL_AT * 100)}% or no orders. HCA usage captured counts each pair up to 100%.
+            {Math.round(PARTIAL_AT * 100)}% or no orders. HCA usage captured, and the Total row and column, count each pair up to 100%, so buying extra of one SKU doesn&apos;t
+            hide another that isn&apos;t bought. Totals leave out locations not linked to a customer.
           </li>
         </ul>
       </details>
