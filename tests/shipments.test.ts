@@ -3,7 +3,7 @@ import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { saveConnection } from "@/lib/qbo/connection";
 import type { QboDoc } from "@/lib/qbo/mappers";
-import { customerPoOf, poFromNote, runShipmentSync, shipmentKeys } from "@/lib/shipments/sync";
+import { carrierFor, customerPoOf, poFromNote, runShipmentSync, shipmentKeys } from "@/lib/shipments/sync";
 import { shipmentRows, stateOf } from "@/lib/shipments/queries";
 import { ALREADY_REGISTERED, parseTrackInfo, splitTrackingNumbers, type Track17Info } from "@/lib/shipments/track17";
 import { FakeQbo } from "./helpers/fake-qbo";
@@ -70,6 +70,23 @@ describe("stateOf", () => {
   });
 });
 
+describe("carrierFor", () => {
+  const maps = [
+    { match: "AAA Cooper", carrierKey: 100343 },
+    { match: "Estes", carrierKey: 1 },
+    { match: "Estes Express", carrierKey: 2 },
+  ];
+  it.each([
+    ["AAA Cooper", 100343],
+    ["aaa cooper transportation", 100343],
+    ["LTL - Estes Express Lines", 2],
+    ["UPS Ground", null],
+    [null, null],
+  ] as const)("%s → %s", (via, want) => {
+    expect(carrierFor(via, maps)).toBe(want);
+  });
+});
+
 describe("poFromNote", () => {
   it.each([
     [undefined, null],
@@ -133,24 +150,36 @@ class Fake17 {
   registered = new Set<string>();
   info = new Map<string, Track17Info>();
   invalid = new Set<string>();
-  calls: { path: string; numbers: string[]; key: string | null }[] = [];
+  /** PRO numbers 17TRACK only accepts with the right carrier ID. */
+  needsCarrier = new Map<string, number>();
+  carrierOf = new Map<string, number>();
+  calls: { path: string; numbers: string[]; key: string | null; carriers: (number | undefined)[] }[] = [];
   fetch: typeof fetch = async (input, init) => {
     const url = String(input);
     const path = url.split("/").pop()!;
-    const numbers = (JSON.parse(String(init?.body)) as { number: string }[]).map((n) => n.number);
-    this.calls.push({ path, numbers, key: new Headers(init?.headers).get("17token") });
+    const items = JSON.parse(String(init?.body)) as { number: string; carrier?: number; carrier_old?: number; carrier_new?: number }[];
+    const numbers = items.map((n) => n.number);
+    this.calls.push({ path, numbers, key: new Headers(init?.headers).get("17token"), carriers: items.map((i) => i.carrier ?? i.carrier_new) });
     const accepted: unknown[] = [];
     const rejected: unknown[] = [];
-    for (const n of numbers) {
+    for (const [i, n] of numbers.entries()) {
+      if (path === "changecarrier") {
+        this.carrierOf.set(n, items[i].carrier_new!);
+        accepted.push({ number: n });
+        continue;
+      }
       if (path === "register") {
-        if (this.invalid.has(n)) rejected.push({ number: n, error: { code: -18019903, message: "Carrier can not be detected." } });
+        const need = this.needsCarrier.get(n);
+        if (need !== undefined && items[i].carrier !== need) rejected.push({ number: n, error: { code: -18019903, message: "Carrier can not be detected." } });
+        else if (this.invalid.has(n)) rejected.push({ number: n, error: { code: -18019903, message: "Carrier can not be detected." } });
         else if (this.registered.has(n)) rejected.push({ number: n, error: { code: ALREADY_REGISTERED, message: "already registered" } });
         else {
           this.registered.add(n);
-          accepted.push({ number: n });
+          if (items[i].carrier) this.carrierOf.set(n, items[i].carrier!);
+          accepted.push({ number: n, carrier: this.carrierOf.get(n) ?? 100003 });
         }
       } else if (!this.registered.has(n)) rejected.push({ number: n, error: { code: -18019902, message: "not registered" } });
-      else accepted.push({ number: n, track_info: this.info.get(n) ?? { latest_status: { status: "NotFound" } } });
+      else accepted.push({ number: n, carrier: this.carrierOf.get(n), track_info: this.info.get(n) ?? { latest_status: { status: "NotFound" } } });
     }
     return new Response(JSON.stringify({ code: 0, data: { accepted, rejected } }), { status: 200, headers: { "content-type": "application/json" } });
   };
@@ -161,7 +190,7 @@ function sync(env: Record<string, string | undefined> = { TRACK17_API_KEY: "key-
   return runShipmentSync({ trigger: "test", fetchImpl: qbo.fetch, trackFetch: t17.fetch, sleep: async () => {}, now: () => qbo.now(), pageSize: 2, env });
 }
 
-function invoice(id: string, date: string, tracking?: string) {
+function invoice(id: string, date: string, tracking?: string, shipVia = "FedEx") {
   qbo.invoices.set(id, {
     Id: id,
     DocNumber: `D${id}`,
@@ -170,14 +199,17 @@ function invoice(id: string, date: string, tracking?: string) {
     TotalAmt: 100,
     Balance: 100,
     ShipDate: date,
-    ShipMethodRef: { value: "FedEx", name: "FedEx" },
+    ShipMethodRef: { value: shipVia, name: shipVia },
     TrackingNum: tracking,
     CustomerMemo: { value: `PO# 45${id}0` },
   } as QboDoc);
 }
 
+const dropTestMappings = () => prisma.carrierMapping.deleteMany({ where: { match: { in: ["ward", "saia"] } } });
+
 beforeAll(async () => {
   await prisma.$executeRaw(TABLES);
+  await dropTestMappings();
   // The fake clock is 2026-11-19: the window starts 2026-09-20.
   invoice("1", "2026-11-10", "772899181234");
   invoice("2", "2026-11-12", "1Z999AA10123456784, 772899181234");
@@ -208,6 +240,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.$executeRaw(TABLES);
+  await dropTestMappings();
   await prisma.$disconnect();
 });
 
@@ -268,5 +301,40 @@ describe("shipments sync", () => {
     await sync();
     expect((await prisma.shipment.findMany({ where: { invoiceQboId: "2" } })).map((s) => s.trackingNumber)).toEqual(["1Z999AA10123456784"]);
     expect(await prisma.shipment.count({ where: { invoiceQboId: "1" } })).toBe(1);
+  });
+
+  it("sends the carrier from Ship via for freight PRO numbers, and retries refused ones when a mapping is added", async () => {
+    t17.needsCarrier.set("123456789", 100343);
+    t17.needsCarrier.set("555000111", 777);
+    invoice("6", "2026-11-20", "123456789", "AAA Cooper");
+    invoice("7", "2026-11-20", "555000111", "Ward Trucking");
+    t17.calls = [];
+    await sync();
+    const aaa = await prisma.shipment.findFirstOrThrow({ where: { trackingNumber: "123456789" } });
+    expect([aaa.registered, aaa.carrierKey, aaa.error]).toEqual([true, 100343, null]);
+    const reg = t17.calls.find((c) => c.path === "register")!;
+    expect(reg.carriers[reg.numbers.indexOf("123456789")]).toBe(100343);
+    const info = t17.calls.find((c) => c.path === "gettrackinfo")!;
+    expect(info.carriers[info.numbers.indexOf("123456789")]).toBe(100343);
+    expect((await prisma.shipment.findFirstOrThrow({ where: { trackingNumber: "555000111" } })).error).toBe("Carrier can not be detected.");
+
+    // An admin adds Ward: the refused number is offered again at once, with the carrier.
+    await prisma.carrierMapping.create({ data: { match: "ward", carrierKey: 777 } });
+    await sync();
+    const ward = await prisma.shipment.findFirstOrThrow({ where: { trackingNumber: "555000111" } });
+    expect([ward.registered, ward.carrierKey, ward.error]).toEqual([true, 777, null]);
+  });
+
+  it("moves a number 17TRACK put under the wrong carrier", async () => {
+    // 17TRACK auto-detected FedEx (100003) for this number before the mapping existed.
+    invoice("8", "2026-11-20", "888777666", "Saia LTL");
+    await sync();
+    expect((await prisma.shipment.findFirstOrThrow({ where: { trackingNumber: "888777666" } })).carrierKey).toBe(100003);
+    await prisma.carrierMapping.create({ data: { match: "saia", carrierKey: 4242 } });
+    t17.calls = [];
+    await sync();
+    const moved = t17.calls.find((c) => c.path === "changecarrier")!;
+    expect(moved.numbers).toEqual(["888777666"]);
+    expect((await prisma.shipment.findFirstOrThrow({ where: { trackingNumber: "888777666" } })).carrierKey).toBe(4242);
   });
 });

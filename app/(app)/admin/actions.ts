@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/access";
+import { prisma } from "@/lib/db";
 import { AllowListError, addAllowedUser, removeAllowedUser, setRole } from "@/lib/allowlist";
 
 // Server actions for the admin page. Each one re-checks the caller is an
@@ -186,6 +187,24 @@ export async function syncShipmentsAction(): Promise<ActionResult> {
   if (r.status === "busy") return { ok: false, message: "A shipments sync is already running." };
   if (r.status === "failed") return { ok: false, message: `Shipments sync failed: ${r.error}` };
   return { ok: true, message: `Shipments updated: ${r.shipments} tracking numbers${r.note ? ` (${r.note})` : ""}.` };
+}
+
+/** Add or replace a Ship via → 17TRACK carrier mapping (op=delete removes one). */
+export async function carrierMappingAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  const match = String(form.get("match") ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!match) return { ok: false, message: "Enter the Ship via text to match." };
+  if (form.get("op") === "delete") {
+    await prisma.carrierMapping.deleteMany({ where: { match } });
+    revalidatePath("/admin");
+    return { ok: true, message: `Removed "${match}".` };
+  }
+  const key = Number(String(form.get("carrierKey") ?? "").trim());
+  if (!Number.isInteger(key) || key <= 0) return { ok: false, message: "The 17TRACK carrier ID is a number, e.g. 100343." };
+  const name = String(form.get("carrierName") ?? "").trim() || null;
+  await prisma.carrierMapping.upsert({ where: { match }, create: { match, carrierKey: key, carrierName: name }, update: { carrierKey: key, carrierName: name } });
+  revalidatePath("/admin");
+  return { ok: true, message: `Ship via containing "${match}" now goes to 17TRACK carrier ${key}. It applies at the next shipments refresh.` };
 }
 
 /** Max upload size for the usage file: far more than a few hundred SKUs need. */

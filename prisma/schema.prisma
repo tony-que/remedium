@@ -476,6 +476,10 @@ model Shipment {
   registered     Boolean   @default(false)
   /// Carrier name as 17TRACK identified it.
   carrier        String?
+  /// 17TRACK carrier ID the number is registered under (from a carrier mapping, or 17TRACK's own detection).
+  carrierKey     Int?      @map("carrier_key")
+  /// 17TRACK carrier ID the last refused registration was tried with (null: auto-detect).
+  triedCarrierKey Int?     @map("tried_carrier_key")
   /// 17TRACK main status: NotFound, InfoReceived, InTransit, Expired,
   /// AvailableForPickup, OutForDelivery, DeliveryFailure, Delivered, Exception.
   status         String?
@@ -510,4 +514,17 @@ model ShipmentSyncRun {
 
   @@index([startedAt])
   @@map("shipment_sync_runs")
+}
+
+/// Tells 17TRACK which carrier a tracking number belongs to when the invoice's
+/// Ship via contains `match` (case-insensitive; the longest match wins). Needed
+/// for freight PRO numbers, which 17TRACK can't recognize on its own.
+model CarrierMapping {
+  match      String   @id
+  /// 17TRACK carrier ID, e.g. 100343 for AAA Cooper Transportation.
+  carrierKey Int      @map("carrier_key")
+  carrierName String? @map("carrier_name")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("carrier_mappings")
 }

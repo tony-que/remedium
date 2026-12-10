@@ -158,11 +158,27 @@ export class Track17Client {
     }
   }
 
-  register(numbers: string[]) {
-    return this.post("register", numbers.map((number) => ({ number })));
+  /** Register numbers; `carrier` (a 17TRACK carrier ID) skips 17TRACK's own carrier detection. */
+  register(items: Track17Number[]) {
+    return this.post("register", items.map(withCarrier));
   }
 
-  getTrackInfo(numbers: string[]) {
-    return this.post("gettrackinfo", numbers.map((number) => ({ number })));
+  getTrackInfo(items: Track17Number[]) {
+    return this.post("gettrackinfo", items.map(withCarrier));
+  }
+
+  /** Move registered numbers to another carrier (17TRACK guessed wrong). */
+  changeCarrier(items: { number: string; from: number; to: number }[]) {
+    return this.post(
+      "changecarrier",
+      items.map((i) => ({ number: i.number, carrier_old: i.from, carrier_new: i.to })),
+    );
   }
 }
+
+export interface Track17Number {
+  number: string;
+  carrier?: number | null;
+}
+
+const withCarrier = (i: Track17Number) => (i.carrier ? { number: i.number, carrier: i.carrier } : { number: i.number });

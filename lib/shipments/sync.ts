@@ -74,6 +74,18 @@ export function trackingText(inv: QboShippedInvoice): string {
   return [inv.TrackingNum?.trim(), ...custom].filter(Boolean).join(", ");
 }
 
+/** The 17TRACK carrier for an invoice's Ship via: the mapping whose text it contains (longest wins). */
+export function carrierFor(shipVia: string | null, mappings: { match: string; carrierKey: number }[]): number | null {
+  const via = (shipVia ?? "").toLowerCase();
+  if (!via) return null;
+  let best: { match: string; carrierKey: number } | null = null;
+  for (const m of mappings) {
+    const t = m.match.trim().toLowerCase();
+    if (t && via.includes(t) && (!best || t.length > best.match.length)) best = { match: t, carrierKey: m.carrierKey };
+  }
+  return best?.carrierKey ?? null;
+}
+
 export interface ShipmentKey {
   invoiceQboId: string;
   trackingNumber: string;
@@ -221,42 +233,74 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
     } else {
       const t17 = new Track17Client(key, { fetchImpl: opts.trackFetch, sleep: opts.sleep });
 
-      // 2. Register numbers 17TRACK doesn't know yet.
+      // Which 17TRACK carrier each number belongs to, from its invoices' Ship via.
+      const mappings = await prisma.carrierMapping.findMany();
+      const rows = await prisma.shipment.findMany({
+        select: { trackingNumber: true, shipVia: true, registered: true, error: true, checkedAt: true, carrierKey: true, triedCarrierKey: true, status: true },
+      });
+      const byNumber = new Map<string, (typeof rows)[number] & { wanted: number | null }>();
+      for (const r of rows) {
+        const prev = byNumber.get(r.trackingNumber);
+        const wanted = prev?.wanted ?? carrierFor(r.shipVia, mappings);
+        byNumber.set(r.trackingNumber, { ...(prev ?? r), wanted });
+      }
+      const numbers = [...byNumber.values()];
+
+      // 2. Register numbers 17TRACK doesn't know yet: new ones, refused ones after a day,
+      //    and refused ones whose carrier mapping has changed since.
       const retryBefore = new Date(now().getTime() - RETRY_REFUSED_MS);
-      const toRegister = (
-        await prisma.shipment.findMany({
-          where: { registered: false, OR: [{ error: null }, { checkedAt: null }, { checkedAt: { lt: retryBefore } }] },
-          select: { trackingNumber: true },
-          distinct: ["trackingNumber"],
-        })
-      ).map((r) => r.trackingNumber);
+      const toRegister = numbers.filter(
+        (n) => !n.registered && (n.error === null || n.checkedAt === null || n.checkedAt < retryBefore || n.wanted !== n.triedCarrierKey),
+      );
       let registered = 0;
       let refused = 0;
       for (const batch of chunks(toRegister, TRACK17_BATCH)) {
-        const r = await t17.register(batch);
-        const ok = [...r.accepted.map((a) => a.number), ...r.rejected.filter((x) => x.error?.code === ALREADY_REGISTERED).map((x) => x.number)];
-        if (ok.length) await prisma.shipment.updateMany({ where: { trackingNumber: { in: ok } }, data: { registered: true, error: null } });
-        registered += ok.length;
-        for (const x of r.rejected.filter((x) => x.error?.code !== ALREADY_REGISTERED)) {
+        const wantedOf = new Map(batch.map((n) => [n.trackingNumber, n.wanted]));
+        const r = await t17.register(batch.map((n) => ({ number: n.trackingNumber, carrier: n.wanted })));
+        for (const a of r.accepted) {
+          const wanted = wantedOf.get(a.number) ?? null;
+          await prisma.shipment.updateMany({
+            where: { trackingNumber: a.number },
+            data: { registered: true, error: null, carrierKey: a.carrier || wanted, triedCarrierKey: wanted },
+          });
+          registered++;
+        }
+        for (const x of r.rejected) {
+          const wanted = wantedOf.get(x.number) ?? null;
+          if (x.error?.code === ALREADY_REGISTERED) {
+            await prisma.shipment.updateMany({ where: { trackingNumber: x.number }, data: { registered: true, error: null, triedCarrierKey: wanted } });
+            registered++;
+            continue;
+          }
           refused++;
           await prisma.shipment.updateMany({
             where: { trackingNumber: x.number },
-            data: { error: (x.error?.message || `refused (code ${x.error?.code ?? "?"})`).slice(0, 300), checkedAt: now() },
+            data: { error: (x.error?.message || `refused (code ${x.error?.code ?? "?"})`).slice(0, 300), checkedAt: now(), triedCarrierKey: wanted },
           });
         }
       }
 
+      // 2b. Numbers 17TRACK registered under another carrier than Ship via says: move them.
+      const toMove = numbers.filter((n) => n.registered && n.wanted && n.carrierKey && n.carrierKey !== n.wanted && n.status !== "Delivered");
+      let moved = 0;
+      for (const batch of chunks(toMove, TRACK17_BATCH)) {
+        const r = await t17.changeCarrier(batch.map((n) => ({ number: n.trackingNumber, from: n.carrierKey!, to: n.wanted! })));
+        const wantedOf = new Map(batch.map((n) => [n.trackingNumber, n.wanted!]));
+        for (const a of r.accepted) {
+          await prisma.shipment.updateMany({ where: { trackingNumber: a.number }, data: { carrierKey: wantedOf.get(a.number), status: null, checkedAt: null } });
+          moved++;
+        }
+      }
+
       // 3. Status and estimated delivery for every number not yet delivered.
-      const toCheck = (
-        await prisma.shipment.findMany({
-          where: { registered: true, OR: [{ status: null }, { status: { not: "Delivered" } }] },
-          select: { trackingNumber: true },
-          distinct: ["trackingNumber"],
-        })
-      ).map((r) => r.trackingNumber);
+      const toCheck = await prisma.shipment.findMany({
+        where: { registered: true, OR: [{ status: null }, { status: { not: "Delivered" } }] },
+        select: { trackingNumber: true, carrierKey: true },
+        distinct: ["trackingNumber"],
+      });
       let updated = 0;
       for (const batch of chunks(toCheck, TRACK17_BATCH)) {
-        const r = await t17.getTrackInfo(batch);
+        const r = await t17.getTrackInfo(batch.map((n) => ({ number: n.trackingNumber, carrier: n.carrierKey })));
         for (const a of r.accepted) {
           const p = parseTrackInfo(a.track_info);
           await prisma.shipment.updateMany({
@@ -265,6 +309,7 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
               status: p.status,
               subStatus: p.subStatus,
               carrier: p.carrier,
+              ...(a.carrier ? { carrierKey: a.carrier } : {}),
               etaFrom: p.etaFrom ? day(p.etaFrom) : null,
               etaTo: p.etaTo ? day(p.etaTo) : null,
               lastEvent: p.lastEvent,
@@ -283,6 +328,7 @@ export async function runShipmentSync(opts: ShipmentSyncOptions): Promise<Shipme
           await prisma.shipment.updateMany({ where: { trackingNumber: x.number }, data });
         }
       }
+      if (moved) notes.push(`${moved} moved to the carrier Ship via names`);
       notes.push(`${registered} registered with 17TRACK${refused ? `, ${refused} refused` : ""}, ${updated} updated`);
     }
 
