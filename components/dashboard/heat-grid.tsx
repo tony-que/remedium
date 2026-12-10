@@ -1,7 +1,8 @@
 "use client";
 
 import type { Grid } from "@/lib/metrics/queries";
-import { compactMeasure, formatMeasure, MEASURE_LABEL, type MeasureKey } from "@/components/format";
+import { compactMeasure, formatMeasure, type MeasureKey } from "@/components/format";
+import { measureLabel } from "@/lib/metrics/vocab";
 import { useNav } from "./nav";
 
 // Customers × top SKUs. Every cell prints its value; the one-hue blue shade
@@ -14,19 +15,20 @@ function step(v: number, max: number): number {
 
 export function HeatGrid({ grid, measure, exportHref }: { grid: Grid; measure: MeasureKey; exportHref: string }) {
   const nav = useNav();
-  if (grid.skus.length === 0) return <p className="py-10 text-center text-sm text-muted">No product sales in this selection.</p>;
+  const v = nav.vocab;
+  if (grid.skus.length === 0) return <p className="py-10 text-center text-sm text-muted">No product {v.source === "purchases" ? "purchases" : "sales"} in this selection.</p>;
 
   return (
     <div className="flex flex-col gap-2">
       <div className="max-h-[32rem] overflow-auto rounded-lg border border-line">
         <table className="border-collapse text-sm">
           <caption className="sr-only">
-            {MEASURE_LABEL[measure]} by customer and SKU. Click a customer or SKU to filter the page.
+            {measureLabel(measure, v)} by {v.partyLower} and SKU. Click a {v.partyLower} or SKU to filter the page.
           </caption>
           <thead className="sticky top-0 z-20 bg-surface">
             <tr className="border-b border-line">
               <th scope="col" className="sticky left-0 z-30 bg-surface px-3 py-2 text-left font-medium text-secondary">
-                Customer
+                {v.party}
               </th>
               {grid.skus.map((s) => (
                 <th key={s} scope="col" className="px-1 py-2 text-right font-medium whitespace-nowrap">

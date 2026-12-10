@@ -27,6 +27,7 @@ import {
   upsertItems,
   upsertPayments,
 } from "./store";
+import { syncPurchases } from "@/lib/purchasing/sync";
 
 // One sync run. The nightly cron and the admin's Refresh now both call
 // runSync(); a unique index on sync_runs lets only one run at a time.
@@ -34,7 +35,8 @@ import {
 // * Incremental (normal): Change Data Capture since the last successful run's
 //   start, minus an hour of overlap.
 // Invoices, credit memos and customer payments (for Accounts Receivable) are
-// read from SYNC_START_DATE; items and customers in full.
+// read from SYNC_START_DATE; items and customers in full. Bills and vendor
+// credits (Purchasing) are re-read in full from SYNC_START_DATE on every run.
 //
 // * Full: re-reads everything since SYNC_START_DATE and marks documents that
 //   are gone as deleted. Used for the first backfill, when the admin asks for
@@ -176,6 +178,16 @@ export async function runSync(opts: SyncOptions): Promise<SyncResult> {
     }
 
     if (kind === "full") await fullSync(client, startDate, counts);
+
+    // Purchasing (bills less vendor credits): a full re-read every run. A failure
+    // here leaves the purchasing data as it was and is noted in the run's note,
+    // but doesn't fail the sales sync (unless it's the QuickBooks connection itself).
+    try {
+      await syncPurchases(client, startDate);
+    } catch (err) {
+      if (err instanceof QboApiError && (err.status === 401 || err.status === 403)) throw err;
+      note = [note, `purchasing not updated: ${err instanceof Error ? err.message : String(err)}`].filter(Boolean).join("; ");
+    }
 
     counts.apiRequests = client.requests;
     await prisma.syncRun.update({

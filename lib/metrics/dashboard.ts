@@ -1,5 +1,6 @@
 import "server-only";
 import type { Filters } from "./filters";
+import { VOCAB } from "./vocab";
 import {
   byPeriod,
   customerName,
@@ -23,7 +24,7 @@ export async function getDashboard(f: Filters) {
     grid(f),
     missingConversions(f),
     dataAsOf(),
-    f.customer ? customerName(f.customer) : Promise.resolve(null),
+    f.customer ? customerName(f.customer, f.source) : Promise.resolve(null),
   ]);
   return {
     totals,
@@ -47,23 +48,27 @@ const pct = (n: number) => `${n.toFixed(1)}%`;
  * product dollars; Lakeland Supplychain RDC is the largest customer at 51.3%."
  */
 export function headline(f: Filters, skus: SkuRow[], customers: CustomerRow[], customerLabel: string | null): string {
+  const v = VOCAB[f.source ?? "sales"];
+  const buying = f.source === "purchases";
   const topSku = [...skus].sort((a, b) => b.sales - a.sales)[0];
   const topCustomer = [...customers].sort((a, b) => b.sales - a.sales)[0];
-  if (!topSku && !topCustomer) return "No sales in this date range.";
+  if (!topSku && !topCustomer) return `${v.none} in this date range.`;
 
   if (f.customer) {
-    const who = customerLabel ?? "This customer";
+    const who = customerLabel ?? `This ${v.partyLower}`;
     return topSku && topSku.sales > 0
       ? `For ${who}, ${topSku.sku} leads with ${pct(topSku.pctOfSales)} of product dollars across ${skus.length} SKU${skus.length === 1 ? "" : "s"}.`
-      : `${who} has no product sales in this range.`;
+      : `${who} has no product ${buying ? "purchases" : "sales"} in this range.`;
   }
   if (f.sku) {
     return topCustomer && topCustomer.sales > 0
-      ? `${topCustomer.customer} buys the most ${f.sku}, at ${pct(topCustomer.pctOfSales)} of its dollars, among ${customers.length} customer${customers.length === 1 ? "" : "s"}.`
-      : `No sales of ${f.sku} in this range.`;
+      ? buying
+        ? `${topCustomer.customer} supplies the most ${f.sku}, at ${pct(topCustomer.pctOfSales)} of its spend, among ${customers.length} vendor${customers.length === 1 ? "" : "s"}.`
+        : `${topCustomer.customer} buys the most ${f.sku}, at ${pct(topCustomer.pctOfSales)} of its dollars, among ${customers.length} customer${customers.length === 1 ? "" : "s"}.`
+      : `${buying ? "No purchases" : "No sales"} of ${f.sku} in this range.`;
   }
   const parts: string[] = [];
-  if (topSku && topSku.sales > 0) parts.push(`${topSku.sku} leads with ${pct(topSku.pctOfSales)} of product dollars`);
-  if (topCustomer && topCustomer.sales > 0) parts.push(`${topCustomer.customer} is the largest customer at ${pct(topCustomer.pctOfSales)}`);
-  return parts.length ? `${parts.join("; ")}.` : "No sales in this date range.";
+  if (topSku && topSku.sales > 0) parts.push(`${topSku.sku} leads with ${pct(topSku.pctOfSales)} of ${buying ? "spend" : "product dollars"}`);
+  if (topCustomer && topCustomer.sales > 0) parts.push(`${topCustomer.customer} is the largest ${v.partyLower} at ${pct(topCustomer.pctOfSales)}`);
+  return parts.length ? `${parts.join("; ")}.` : `${v.none} in this date range.`;
 }

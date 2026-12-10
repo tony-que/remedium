@@ -27,6 +27,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/receivables" className="underline underline-offset-4 hover:opacity-80">
               Receivables
             </Link>
+            <Link href="/purchasing" className="underline underline-offset-4 hover:opacity-80">
+              Purchasing
+            </Link>
             <Link href="/shipments" className="underline underline-offset-4 hover:opacity-80">
               Shipments
             </Link>

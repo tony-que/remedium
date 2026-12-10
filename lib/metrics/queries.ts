@@ -14,6 +14,16 @@ import { priorYear, type Filters, type Interval, type Measure } from "./filters"
 
 type Scope = { customer?: boolean; sku?: boolean; productOnly?: boolean };
 
+/**
+ * The line view behind the numbers: sales_lines (invoices less credit memos) or
+ * purchase_lines (bills less vendor credits). purchase_lines uses the same
+ * column names, with the vendor in customer_qbo_id / customer_name and the bill
+ * in invoice_qbo_id, so every query below serves both tabs.
+ */
+const lines = (f: Filters) => Prisma.raw(f.source === "purchases" ? "purchase_lines" : "sales_lines");
+/** The main document type: invoices for sales, bills for purchases. */
+const MAIN_DOC = Prisma.sql`doc_type::text IN ('invoice', 'bill')`;
+
 /** SQL for the SKU key: the base SKU, or the exact SKU when Amazon variants are separate. */
 const skuKey = (f: Filters) => (f.amazonSeparate ? Prisma.sql`sku` : Prisma.sql`base_sku`);
 
@@ -50,9 +60,9 @@ export async function totals(f: Filters): Promise<Totals> {
     { sales: Prisma.Decimal | null; units: Prisma.Decimal | null; eaches: Prisma.Decimal | null; invoices: bigint; customers: bigint }[]
   >`
     SELECT sum(amount) sales, sum(qty) units, sum(eaches) eaches,
-           count(DISTINCT invoice_qbo_id) FILTER (WHERE doc_type = 'invoice') invoices,
+           count(DISTINCT invoice_qbo_id) FILTER (WHERE ${MAIN_DOC}) invoices,
            count(DISTINCT customer_qbo_id) customers
-    FROM sales_lines WHERE ${where(f, { customer: true, sku: true })}`;
+    FROM ${lines(f)} WHERE ${where(f, { customer: true, sku: true })}`;
   return { sales: num(r.sales), units: num(r.units), eaches: num(r.eaches), invoices: num(r.invoices), customers: num(r.customers) };
 }
 
@@ -103,7 +113,7 @@ export async function byPeriod(f: Filters, interval: Interval = f.interval): Pro
     ),
     sums AS (
       SELECT ${periodOf(Prisma.sql`txn_date`)} AS period, sum(amount) sales, sum(qty) units, sum(eaches) eaches
-      FROM sales_lines WHERE ${where(f, { customer: true, sku: true })}
+      FROM ${lines(f)} WHERE ${where(f, { customer: true, sku: true })}
       GROUP BY 1
     )
     SELECT p.period, s.sales, s.units, s.eaches FROM periods p LEFT JOIN sums s USING (period) ORDER BY p.period`;
@@ -163,10 +173,10 @@ export async function skuTable(f: Filters): Promise<SkuTable> {
              min(eaches_per_unit) epu_min, max(eaches_per_unit) epu_max,
              bool_or(NOT has_conversion) missing,
              bool_or(is_pack_variant) has_pack, bool_or(NOT is_pack_variant) has_case
-      FROM sales_lines WHERE ${where(f, { customer: true, productOnly: true })}
+      FROM ${lines(f)} WHERE ${where(f, { customer: true, productOnly: true })}
       GROUP BY ${key}`,
     prisma.$queryRaw<{ sales: Prisma.Decimal | null }[]>`
-      SELECT sum(amount) sales FROM sales_lines
+      SELECT sum(amount) sales FROM ${lines(f)}
       WHERE ${where(f, { customer: true })} AND NOT is_product`,
   ]);
   const productSales = rows.reduce((s, r) => s + num(r.sales), 0);
@@ -215,9 +225,9 @@ export async function customerTable(f: Filters): Promise<CustomerRow[]> {
   >`
     SELECT customer_qbo_id customer_id, max(customer_name) customer,
            sum(qty) units, sum(eaches) eaches, sum(amount) sales,
-           count(DISTINCT invoice_qbo_id) FILTER (WHERE doc_type = 'invoice') invoices,
+           count(DISTINCT invoice_qbo_id) FILTER (WHERE ${MAIN_DOC}) invoices,
            count(DISTINCT ${key}) FILTER (WHERE is_product) skus
-    FROM sales_lines WHERE ${where(f, { sku: true })}
+    FROM ${lines(f)} WHERE ${where(f, { sku: true })}
     GROUP BY customer_qbo_id`;
   const total = rows.reduce((s, r) => s + num(r.sales), 0);
   return rows.map((r) => ({
@@ -247,11 +257,11 @@ export async function grid(f: Filters, topN = 10): Promise<Grid> {
   const col = f.measure === "sales" ? Prisma.sql`amount` : f.measure === "units" ? Prisma.sql`qty` : Prisma.sql`eaches`;
   const rows = await prisma.$queryRaw<{ sku: string; customer_id: string; customer: string; value: Prisma.Decimal }[]>`
     WITH top AS (
-      SELECT ${key} AS sku FROM sales_lines WHERE ${w}
+      SELECT ${key} AS sku FROM ${lines(f)} WHERE ${w}
       GROUP BY 1 ORDER BY sum(${col}) DESC, 1 LIMIT ${topN}
     )
     SELECT ${key} AS sku, customer_qbo_id customer_id, max(customer_name) customer, sum(${col}) value
-    FROM sales_lines WHERE ${w} AND ${key} IN (SELECT sku FROM top)
+    FROM ${lines(f)} WHERE ${w} AND ${key} IN (SELECT sku FROM top)
     GROUP BY 1, 2`;
   const skuTotals = new Map<string, number>();
   const byCustomer = new Map<string, Grid["rows"][number]>();
@@ -277,7 +287,7 @@ export async function grid(f: Filters, topN = 10): Promise<Grid> {
 /** Product SKUs sold in the date range with no eaches conversion (they count 0 eaches). */
 export async function missingConversions(f: Filters): Promise<{ sku: string; units: number }[]> {
   const rows = await prisma.$queryRaw<{ sku: string; units: Prisma.Decimal }[]>`
-    SELECT sku, sum(qty) units FROM sales_lines
+    SELECT sku, sum(qty) units FROM ${lines(f)}
     WHERE ${where({ ...f, customer: null, sku: null }, { productOnly: true })} AND NOT has_conversion
     GROUP BY sku HAVING sum(qty) <> 0 ORDER BY sum(qty) DESC, sku`;
   return rows.map((r) => ({ sku: r.sku, units: num(r.units) }));
@@ -290,7 +300,11 @@ export async function dataAsOf(): Promise<Date | null> {
 }
 
 /** The display name for a customer id (for the filter chip). */
-export async function customerName(id: string): Promise<string | null> {
+export async function customerName(id: string, source: Filters["source"] = "sales"): Promise<string | null> {
+  if (source === "purchases") {
+    const [v] = await prisma.$queryRaw<{ name: string }[]>`SELECT customer_name AS name FROM purchase_lines WHERE customer_qbo_id = ${id} LIMIT 1`;
+    return v?.name ?? null;
+  }
   const c = await prisma.customer.findUnique({ where: { qboId: id } });
   if (c) return c.displayName;
   const inv = await prisma.invoice.findFirst({ where: { customerQboId: id }, select: { customerName: true } });
@@ -338,7 +352,7 @@ export async function flatLines(f: Filters): Promise<FlatLine[]> {
   >`
     SELECT txn_date, doc_type::text, doc_number, customer_name, sku, base_sku, category, is_product, description,
            qty::text, unit_price::text, amount::text, eaches_per_unit, eaches::text
-    FROM sales_lines WHERE ${where(f, { customer: true, sku: true })}
+    FROM ${lines(f)} WHERE ${where(f, { customer: true, sku: true })}
     ORDER BY txn_date, doc_number, line_id`;
   return rows.map((r) => ({
     txnDate: r.txn_date.toISOString().slice(0, 10),

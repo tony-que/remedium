@@ -528,3 +528,30 @@ model CarrierMapping {
 
   @@map("carrier_mappings")
 }
+
+/// Item lines of QuickBooks bills and vendor credits (Purchasing tab), rebuilt
+/// on every sync run. Amounts and quantities are positive here; the
+/// purchase_lines view makes vendor credits negative.
+model BillLine {
+  id          BigInt   @id @default(autoincrement())
+  /// "bill" or "vendor_credit"
+  docType     String   @map("doc_type")
+  docQboId    String   @map("doc_qbo_id")
+  docNumber   String?  @map("doc_number")
+  txnDate     DateTime @map("txn_date") @db.Date
+  vendorQboId String   @map("vendor_qbo_id")
+  vendorName  String?  @map("vendor_name")
+  lineNum     Int      @map("line_num")
+  itemQboId   String?  @map("item_qbo_id")
+  itemName    String?  @map("item_name")
+  qty         Decimal  @db.Decimal(12, 2)
+  unitPrice   Decimal  @map("unit_price") @db.Decimal(14, 4)
+  amount      Decimal  @db.Decimal(14, 2)
+  description String?
+
+  @@unique([docType, docQboId, lineNum])
+  @@index([txnDate])
+  @@index([vendorQboId])
+  @@index([itemQboId])
+  @@map("bill_lines")
+}
