@@ -39,13 +39,31 @@ export interface QboShippedInvoice {
   TrackingNum?: string;
   ShipMethodRef?: { value?: string; name?: string };
   CustomField?: QboCustomField[];
+  /** "Note to customer" on the invoice form. */
+  CustomerMemo?: { value?: string };
 }
 
 /** A custom field holding the customer's PO number: "P.O. Number", "PO #", "Customer PO", "Purchase Order"… */
 const PO_FIELD = /(^|[^a-z])p\.?\s*o\.?(?![a-z])|purchase\s*order/i;
 
-/** The customer's PO number from the invoice's custom fields, if any. */
+/** "PO# 4500123", "P.O. 4500123", "PO Number: 4500123" in free text. */
+const PO_IN_TEXT = /(?:^|[^a-z])(?:p\.?\s*o\.?|purchase\s*order)\s*(?:#|no\.?|num(?:ber)?)?\s*[:#-]?\s*([a-z0-9][a-z0-9./-]*[a-z0-9]|[a-z0-9])/i;
+
+/** The customer's PO number from the invoice's "Note to customer", where Remedium writes it. */
+export function poFromNote(note: string | null | undefined): string | null {
+  const text = note?.trim();
+  if (!text) return null;
+  const m = text.match(PO_IN_TEXT);
+  if (m && /\d/.test(m[1])) return m[1].slice(0, 60);
+  // A bare PO number on the first line ("4500123", "MERCY-88812").
+  const line = text.split(/\r?\n/)[0].trim();
+  return line.length <= 40 && /\d/.test(line) ? line : null;
+}
+
+/** The customer's PO number: from "Note to customer", else a custom field named like "P.O. Number". */
 export function customerPoOf(inv: QboShippedInvoice): string | null {
+  const fromNote = poFromNote(inv.CustomerMemo?.value);
+  if (fromNote) return fromNote;
   const f = (inv.CustomField ?? []).find((c) => PO_FIELD.test(c.Name ?? "") && !/track/i.test(c.Name ?? "") && c.StringValue?.trim());
   return f?.StringValue?.trim().slice(0, 100) ?? null;
 }
