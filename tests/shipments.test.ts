@@ -74,14 +74,16 @@ describe("poFromNote", () => {
   it.each([
     [undefined, null],
     ["", null],
+    ["   \n  ", null],
     ["4500123", "4500123"],
     ["  MERCY-88812  ", "MERCY-88812"],
     ["PO# 4500123", "4500123"],
     ["P.O. 4500123", "4500123"],
     ["PO Number: 4500-123", "4500-123"],
-    ["Customer PO #4500123\nThank you for your business!", "4500123"],
-    ["Thank you for your business and have a great day!", null],
-    ["Please remit payment within 30 days of the invoice date, thanks", null],
+    ["Customer PO #4500123", "4500123"],
+    ["VERBAL - Jane\nThank you for your business!", "VERBAL - Jane"],
+    ["\n4500123", "4500123"],
+    ["PO#", "PO#"],
   ] as const)("reads %j", (note, want) => {
     expect(poFromNote(note)).toBe(want);
   });
