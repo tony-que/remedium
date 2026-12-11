@@ -6,7 +6,9 @@ import { AllowList } from "./allow-list";
 import { QboPanel } from "./qbo-panel";
 import { SyncPanel } from "./sync-panel";
 import { ConversionsPanel, ItemsPanel } from "./reference-panels";
-import { InventorySyncPanel, ShipmentSyncPanel, UsagePanel } from "./inventory-panel";
+import { AmazonSyncPanel, InventorySyncPanel, ShipmentSyncPanel, UsagePanel } from "./inventory-panel";
+import { spApiCreds } from "@/lib/amazon/spapi";
+import { veeqoKey } from "@/lib/amazon/veeqo";
 import { track17Key } from "@/lib/shipments/track17";
 import { CarrierMappingsPanel } from "./carrier-panel";
 import { HcaLocationsPanel, HcaMappingUpload, HcaUsageUpload } from "./hca-panel";
@@ -44,11 +46,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     prisma.skuConversion.findMany({ orderBy: { sku: "asc" } }),
     productSkusWithoutConversion(),
   ]);
-  const [inventoryRuns, usage, shipmentRuns, carrierMappings] = await Promise.all([
+  const [inventoryRuns, usage, shipmentRuns, carrierMappings, amazonRuns] = await Promise.all([
     prisma.inventorySyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 10 }),
     prisma.skuUsage.findMany({ orderBy: { sku: "asc" } }),
     prisma.shipmentSyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 10 }),
     prisma.carrierMapping.findMany({ orderBy: { match: "asc" } }),
+    prisma.amazonSyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 10 }),
   ]);
   const [hcaLocs, hcaLinks, hcaInfo, customerRows] = await Promise.all([
     prisma.$queryRaw<{ location: string; divisions: string[] }[]>`SELECT location, array_agg(DISTINCT division ORDER BY division) AS divisions FROM hca_usage GROUP BY location ORDER BY location`,
@@ -163,6 +166,29 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           }))}
         />
         <CarrierMappingsPanel mappings={carrierMappings.map((m) => ({ match: m.match, carrierKey: m.carrierKey, carrierName: m.carrierName }))} />
+      </section>
+
+      <section aria-labelledby="amazon-heading" className="flex flex-col gap-2">
+        <h2 id="amazon-heading" className="text-lg font-semibold">
+          Amazon and Veeqo
+        </h2>
+        <p className="text-sm opacity-70">
+          Every hour, Amazon orders, fees and payouts are read from Seller Central, and shipped orders from Veeqo.
+          {spApiCreds() ? " Amazon is connected." : " Amazon isn't connected: add AMAZON_SP_CLIENT_ID, AMAZON_SP_CLIENT_SECRET and AMAZON_SP_REFRESH_TOKEN in Vercel."}
+          {veeqoKey() ? " Veeqo is connected." : " Veeqo isn't connected: add VEEQO_API_KEY in Vercel."}
+        </p>
+        <AmazonSyncPanel
+          runs={amazonRuns.map((r) => ({
+            id: r.id.toString(),
+            status: r.status,
+            triggeredBy: r.triggeredBy,
+            startedAt: r.startedAt.toISOString(),
+            finishedAt: r.finishedAt?.toISOString() ?? null,
+            skus: 0,
+            note: r.note,
+            error: r.error,
+          }))}
+        />
       </section>
 
       <section aria-labelledby="usage-heading" className="flex flex-col gap-2">

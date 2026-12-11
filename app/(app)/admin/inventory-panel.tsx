@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { syncInventoryAction, syncShipmentsAction, uploadUsageAction, type ActionResult } from "./actions";
+import { syncAmazonAction, syncInventoryAction, syncShipmentsAction, uploadUsageAction, type ActionResult } from "./actions";
 
 export interface InventoryRunRow {
   id: string;
@@ -43,7 +43,12 @@ export function ShipmentSyncPanel({ configured, runs }: { configured: boolean; r
   return <SyncPanel configured={configured} runs={runs} run={syncShipmentsAction} label="Refresh shipments now" countLabel="Numbers" />;
 }
 
-function SyncPanel({ configured, runs, run, label, countLabel }: { configured: boolean; runs: InventoryRunRow[]; run: () => Promise<ActionResult>; label: string; countLabel: string }) {
+/** Recent Amazon syncs and Refresh Amazon. */
+export function AmazonSyncPanel({ runs }: { runs: InventoryRunRow[] }) {
+  return <SyncPanel configured runs={runs} run={syncAmazonAction} label="Refresh Amazon now" />;
+}
+
+function SyncPanel({ configured, runs, run, label, countLabel }: { configured: boolean; runs: InventoryRunRow[]; run: () => Promise<ActionResult>; label: string; countLabel?: string }) {
   const [state, action, pending] = useActionState(async () => run(), null);
   return (
     <div className="flex flex-col gap-3">
@@ -66,7 +71,7 @@ function SyncPanel({ configured, runs, run, label, countLabel }: { configured: b
                 <th className="px-3 py-1.5 font-medium">Started</th>
                 <th className="px-3 py-1.5 font-medium">By</th>
                 <th className="px-3 py-1.5 font-medium">Result</th>
-                <th className="px-3 py-1.5 text-right font-medium">{countLabel}</th>
+                {countLabel && <th className="px-3 py-1.5 text-right font-medium">{countLabel}</th>}
               </tr>
             </thead>
             <tbody>
@@ -78,7 +83,7 @@ function SyncPanel({ configured, runs, run, label, countLabel }: { configured: b
                     <span className={r.status === "failed" ? "text-[var(--delta-bad)]" : r.status === "succeeded" ? "text-[var(--delta-good)]" : ""}>{r.status}</span>
                     {(r.error || r.note) && <p className="text-xs text-muted">{r.error ?? r.note}</p>}
                   </td>
-                  <td className="px-3 py-1.5 text-right tabular">{r.status === "succeeded" ? r.skus : ""}</td>
+                  {countLabel && <td className="px-3 py-1.5 text-right tabular">{r.status === "succeeded" ? r.skus : ""}</td>}
                 </tr>
               ))}
             </tbody>

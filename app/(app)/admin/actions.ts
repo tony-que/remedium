@@ -189,6 +189,18 @@ export async function syncShipmentsAction(): Promise<ActionResult> {
   return { ok: true, message: `Shipments updated: ${r.shipments} tracking numbers${r.note ? ` (${r.note})` : ""}.` };
 }
 
+export async function syncAmazonAction(): Promise<ActionResult> {
+  const { email: actor } = await requireAdmin();
+  const { runAmazonSync } = await import("@/lib/amazon/sync");
+  // Leave room in the request for the page to come back.
+  const r = await runAmazonSync({ trigger: actor, budgetMs: 200_000 });
+  revalidatePath("/admin");
+  revalidatePath("/amazon");
+  if (r.status === "busy") return { ok: false, message: "An Amazon sync is already running." };
+  if (r.status === "failed") return { ok: false, message: `Amazon sync had a problem: ${r.error}${r.note ? ` (${r.note})` : ""}` };
+  return { ok: true, message: `Amazon updated: ${r.note ?? "done"}.` };
+}
+
 /** Add or replace a Ship via → 17TRACK carrier mapping (op=delete removes one). */
 export async function carrierMappingAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
   await requireAdmin();

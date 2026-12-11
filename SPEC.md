@@ -282,3 +282,14 @@ A page, **Purchasing** (`/purchasing`), visible to everyone, shows spend with ve
 
 - **Data:** QuickBooks bills less vendor credits, by bill date, from SYNC_START_DATE. Only item lines for product SKUs count (the owner chose SKU purchases only): category/account lines (freight, services) and non-product items are left out. Every sync run (nightly, or Refresh now) re-reads all bills and vendor credits and rebuilds `bill_lines`, so edits and deletions show up; nothing is replaced unless the re-read was complete, and a purchasing failure is noted on the run without failing the sales sync.
 - **Queries:** the `purchase_lines` view has the same columns as `sales_lines` (vendor in `customer_qbo_id` / `customer_name`), so the Sales queries serve both tabs (`Filters.source`). Wording comes from `lib/metrics/vocab.ts`. Changes vs last year aren't colored good or bad on this tab.
+
+## Amazon
+
+A page, **Amazon** (`/amazon`), visible to everyone, shows Seller Central sales, fees and payouts, and shipped orders from Veeqo. Ranges: last 30 days, last 90 days (default), year to date, last 12 months.
+
+- **Connections (Vercel environment variables):** `AMAZON_SP_CLIENT_ID`, `AMAZON_SP_CLIENT_SECRET`, `AMAZON_SP_REFRESH_TOKEN` from a self-authorized private SP-API app on Remedium's Seller Central account (North America, Amazon.com marketplace); `VEEQO_API_KEY`. Each feed is skipped until its credentials are set.
+- **Sync:** hourly (`/api/amazon-sync` at :25) and Refresh Amazon now on the admin page; one run at a time, within a time budget, resuming from cursors in `amazon_sync_state`:
+  - Orders: the all-orders report (`GET_FLAT_FILE_ALL_ORDERS_DATA_BY_LAST_UPDATE_GENERAL`) in windows of up to 30 days from SYNC_START_DATE; a report requested in one run may be read in the next. Each order's rows are replaced.
+  - Finances: Finances API v0 financial events by posted date, on a 7-day grid from SYNC_START_DATE, re-reading from the grid line 3 days back each run. A window's rows are replaced. Events without a posted date (service fees) are dated at their window's start.
+  - Veeqo: shipped orders updated since the last run (first run: last 120 days), one row per shipment with carrier and tracking.
+- **View:** orders, units (and % FBA), order revenue (item prices by order date, cancelled orders left out), Amazon fees, refunds and net proceeds (by posted date: what Amazon pays out); by month (order revenue beside net proceeds); by SKU (orders, units, FBA units, revenue, fees, refunds, net); fees by type; shipments from Veeqo with carrier and tracking links; FBA orders (Amazon doesn't share their tracking).
