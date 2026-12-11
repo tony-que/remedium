@@ -159,6 +159,8 @@ export interface ShippedRow {
   trackingNumber: string | null;
   trackingUrl: string | null;
   shipTo: string | null;
+  shipToName: string | null;
+  shipToAddress: string | null;
   skus: string | null;
   units: number;
 }
@@ -178,7 +180,7 @@ export async function veeqoShipped(from: string, to: string, store: string | nul
   const [c] = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) n FROM veeqo_shipments WHERE ${where}`;
   const rows = await prisma.$queryRaw<ShippedRow[]>`
     SELECT order_number "orderNumber", channel, shipped_at "shippedAt", carrier, service, tracking_number "trackingNumber",
-           tracking_url "trackingUrl", ship_to "shipTo", skus, units
+           tracking_url "trackingUrl", ship_to "shipTo", ship_to_name "shipToName", ship_to_address "shipToAddress", skus, units
     FROM veeqo_shipments WHERE ${where} ORDER BY shipped_at DESC NULLS LAST LIMIT ${limit}`;
   return { rows, total: Number(c.n) };
 }

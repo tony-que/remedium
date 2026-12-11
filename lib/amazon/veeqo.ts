@@ -31,7 +31,18 @@ export interface VeeqoOrder {
   shipped_at?: string | null;
   channel?: (Named & { type_code?: string | null }) | null;
   customer?: { full_name?: string | null } | null;
-  deliver_to?: { city?: string | null; state?: string | null } | null;
+  deliver_to?: {
+    first_name?: string | null;
+    last_name?: string | null;
+    company?: string | null;
+    address1?: string | null;
+    address2?: string | null;
+    city?: string | null;
+    state?: string | null;
+    zip_code?: string | null;
+    zip?: string | null;
+    country?: string | null;
+  } | null;
   line_items?: { quantity?: number; sellable?: { sku_code?: string | null } | null }[] | null;
   allocations?:
     | {
@@ -61,7 +72,12 @@ export interface VeeqoShipmentRow {
   trackingNumber: string | null;
   trackingUrl: string | null;
   customer: string | null;
+  /** City, state (short, for lists). */
   shipTo: string | null;
+  /** The ship-to name: person, and company if any. */
+  shipToName: string | null;
+  /** Full ship-to address on one line: street, city, state ZIP, country (when not US). */
+  shipToAddress: string | null;
   skus: string | null;
   units: number;
 }
@@ -72,6 +88,20 @@ const date = (s: string | null | undefined) => {
   return Number.isNaN(t.getTime()) ? null : t;
 };
 const text = (s: string | null | undefined) => (s && s.trim() ? s.trim() : null);
+
+function shipToName(a: VeeqoOrder["deliver_to"]): string | null {
+  const person = [text(a?.first_name), text(a?.last_name)].filter(Boolean).join(" ");
+  const company = text(a?.company);
+  return [person, company && company !== person ? company : null].filter(Boolean).join(", ") || null;
+}
+
+function shipToAddress(a: VeeqoOrder["deliver_to"]): string | null {
+  if (!a) return null;
+  const country = text(a.country);
+  const stateZip = [text(a.state), text(a.zip_code) ?? text(a.zip)].filter(Boolean).join(" ");
+  const parts = [text(a.address1), text(a.address2), text(a.city), stateZip || null, country && !/^(US|USA|United States)$/i.test(country) ? country : null];
+  return parts.filter(Boolean).join(", ") || null;
+}
 
 /** One row per shipment on the order (an order shipped in two boxes has two). */
 export function shipmentRows(o: VeeqoOrder): VeeqoShipmentRow[] {
@@ -84,6 +114,8 @@ export function shipmentRows(o: VeeqoOrder): VeeqoShipmentRow[] {
     orderStatus: text(o.status),
     customer: text(o.customer?.full_name),
     shipTo: [text(o.deliver_to?.city), text(o.deliver_to?.state)].filter(Boolean).join(", ") || null,
+    shipToName: shipToName(o.deliver_to),
+    shipToAddress: shipToAddress(o.deliver_to),
     skus,
     units,
   };

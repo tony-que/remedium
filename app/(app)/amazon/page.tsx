@@ -229,7 +229,7 @@ export default async function AmazonPage({ searchParams }: { searchParams: Promi
           <p className="text-sm text-secondary">{veeqoSet ? `No Veeqo shipments in this range${store ? ` from ${store}` : ""} yet.` : "Connect Veeqo to see shipments."}</p>
         ) : (
           <div className="max-h-[32rem] overflow-auto">
-            <table className="w-full min-w-[56rem] text-left text-sm">
+            <table className="w-full min-w-[64rem] text-left text-sm">
               <thead className="sticky top-0 bg-surface text-secondary">
                 <tr className="border-b border-line">
                   <th className={th}>Shipped</th>
@@ -248,7 +248,10 @@ export default async function AmazonPage({ searchParams }: { searchParams: Promi
                     <td className={`${td} whitespace-nowrap`}>{r.shippedAt ? central(r.shippedAt) : "—"}</td>
                     <td className={`${td} whitespace-nowrap font-mono text-xs`}>{r.orderNumber ?? "—"}</td>
                     <td className={td}>{r.channel ?? "—"}</td>
-                    <td className={td}>{r.shipTo ?? "—"}</td>
+                    <td className={`${td} max-w-[18rem]`}>
+                      {r.shipToName ?? (r.shipToAddress || r.shipTo ? null : "—")}
+                      {(r.shipToAddress || r.shipTo) && <p className={r.shipToName ? "text-xs text-muted" : ""}>{r.shipToAddress ?? r.shipTo}</p>}
+                    </td>
                     <td className={`${td} text-xs`}>{r.skus ?? "—"}</td>
                     <td className={tdr}>{qty(r.units)}</td>
                     <td className={td}>
