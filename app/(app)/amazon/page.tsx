@@ -11,6 +11,7 @@ import {
   RANGES,
   rangeBounds,
   veeqoShipped,
+  veeqoStores,
   type AmazonRange,
 } from "@/lib/amazon/queries";
 import { spApiCreds } from "@/lib/amazon/spapi";
@@ -60,17 +61,29 @@ export default async function AmazonPage({ searchParams }: { searchParams: Promi
   const params = await searchParams;
   const range: AmazonRange = RANGES.some((r) => r.key === first(params.range)) ? (first(params.range) as AmazonRange) : "90d";
   const { from, to } = rangeBounds(range, todayCentral());
+  const store = first(params.store)?.trim() || null;
+  // Links keep the other filter: the range keeps the store, a store keeps the range.
+  const href = (p: { range?: AmazonRange; store?: string | null }) => {
+    const q = new URLSearchParams();
+    const r = p.range ?? range;
+    const st = p.store === undefined ? store : p.store;
+    if (r !== "90d") q.set("range", r);
+    if (st) q.set("store", st);
+    const qs = q.toString();
+    return qs ? `/amazon?${qs}` : "/amazon";
+  };
   const amazonSet = !!spApiCreds();
   const veeqoSet = !!veeqoKey();
 
-  const [totals, months, skus, fees, shipped, fba, status] = await Promise.all([
+  const [totals, months, skus, fees, shipped, fba, status, stores] = await Promise.all([
     amazonTotals(from, to),
     amazonMonthly(from, to),
     amazonSkus(from, to),
     amazonFeeTypes(from, to),
-    veeqoShipped(from, to),
+    veeqoShipped(from, to, store),
     fbaOrders(from, to),
     amazonStatus(),
+    veeqoStores(from, to),
   ]);
   const feePct = totals.grossSales > 0 ? Math.round((-totals.fees / totals.grossSales) * 1000) / 10 : null;
 
@@ -88,7 +101,7 @@ export default async function AmazonPage({ searchParams }: { searchParams: Promi
           {RANGES.map((r) => (
             <Link
               key={r.key}
-              href={r.key === "90d" ? "/amazon" : `/amazon?range=${r.key}`}
+              href={href({ range: r.key })}
               aria-current={r.key === range ? "page" : undefined}
               className={`rounded-md border px-2.5 py-1 ${r.key === range ? "border-current/40 bg-foreground/5 font-medium" : "border-line hover:bg-foreground/5"}`}
             >
@@ -191,10 +204,29 @@ export default async function AmazonPage({ searchParams }: { searchParams: Promi
 
       <Card
         title="Shipped by Remedium"
-        subtitle={`${qty(shipped.total)} shipment${shipped.total === 1 ? "" : "s"} from Veeqo in this range${shipped.total > shipped.rows.length ? `, newest ${shipped.rows.length} shown` : ""}`}
+        subtitle={`${qty(shipped.total)} shipment${shipped.total === 1 ? "" : "s"} from Veeqo in this range${store ? ` from ${store}` : ""}${shipped.total > shipped.rows.length ? `, newest ${shipped.rows.length} shown` : ""}`}
       >
+        {stores.length > 0 && (
+          <nav className="flex flex-wrap items-center gap-1 text-sm" aria-label="Store">
+            <span className="mr-1 text-secondary">Store</span>
+            {[{ store: null as string | null, shipments: stores.reduce((t, x) => t + x.shipments, 0) }, ...stores].map((x) => {
+              const on = x.store === store;
+              return (
+                <Link
+                  key={x.store ?? "(all)"}
+                  href={href({ store: x.store })}
+                  aria-current={on ? "page" : undefined}
+                  scroll={false}
+                  className={`rounded-md border px-2.5 py-1 ${on ? "border-current/40 bg-foreground/5 font-medium" : "border-line hover:bg-foreground/5"}`}
+                >
+                  {x.store ?? "All stores"} <span className="text-muted tabular">{qty(x.shipments)}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
         {shipped.rows.length === 0 ? (
-          <p className="text-sm text-secondary">{veeqoSet ? "No Veeqo shipments in this range yet." : "Connect Veeqo to see shipments."}</p>
+          <p className="text-sm text-secondary">{veeqoSet ? `No Veeqo shipments in this range${store ? ` from ${store}` : ""} yet.` : "Connect Veeqo to see shipments."}</p>
         ) : (
           <div className="max-h-[32rem] overflow-auto">
             <table className="w-full min-w-[56rem] text-left text-sm">
@@ -202,7 +234,7 @@ export default async function AmazonPage({ searchParams }: { searchParams: Promi
                 <tr className="border-b border-line">
                   <th className={th}>Shipped</th>
                   <th className={th}>Order</th>
-                  <th className={th}>Channel</th>
+                  <th className={th}>Store</th>
                   <th className={th}>Ship to</th>
                   <th className={th}>SKUs</th>
                   <th className={thr}>Units</th>

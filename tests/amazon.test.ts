@@ -2,7 +2,7 @@ import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { financeLines, parseOrdersReport } from "@/lib/amazon/parse";
-import { amazonFeeTypes, amazonMonthly, amazonSkus, amazonStatus, amazonTotals, fbaOrders, rangeBounds, veeqoShipped } from "@/lib/amazon/queries";
+import { veeqoStores, amazonFeeTypes, amazonMonthly, amazonSkus, amazonStatus, amazonTotals, fbaOrders, rangeBounds, veeqoShipped } from "@/lib/amazon/queries";
 import { runAmazonSync } from "@/lib/amazon/sync";
 import { shipmentRows, type VeeqoOrder } from "@/lib/amazon/veeqo";
 import type { FinancialEvents } from "@/lib/amazon/spapi";
@@ -183,6 +183,11 @@ describe("amazon sync", () => {
     expect((await amazonFeeTypes("2026-02-01", "2026-03-11")).map((f) => f.type)).toEqual(["Subscription", "Commission", "FBAPerUnitFulfillmentFee"]);
     const shipped = await veeqoShipped("2026-02-01", "2026-03-11");
     expect(shipped.rows.map((s) => s.trackingNumber)).toEqual(["9400111899223197428490", "1Z999AA10123456784"]);
+    expect(await veeqoStores("2026-02-01", "2026-03-11")).toEqual([
+      { store: "Amazon US", shipments: 1 },
+      { store: "Website", shipments: 1 },
+    ]);
+    expect((await veeqoShipped("2026-02-01", "2026-03-11", "Amazon US")).rows.map((s) => s.orderNumber)).toEqual(["111-2"]);
     expect((await fbaOrders("2026-02-01", "2026-03-11")).rows.map((o) => [o.orderId, o.units])).toEqual([["111-1", 3]]);
     const months = await amazonMonthly("2026-02-01", "2026-03-11");
     expect(months.map((m) => [m.month, m.revenue, m.units])).toEqual([
