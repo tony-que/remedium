@@ -352,6 +352,8 @@ model AllowedUser {
   addedBy   String   @map("added_by")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  reports EmailReportRecipient[]
+
   @@map("allowed_users")
 }
 
@@ -656,4 +658,29 @@ model AmazonSyncRun {
 
   @@index([startedAt])
   @@map("amazon_sync_runs")
+}
+
+/// Who gets an emailed report, e.g. "fbm_shipments" (yesterday's Remedium FBM
+/// shipments). Only app users; removing a user removes their subscriptions.
+model EmailReportRecipient {
+  report    String
+  email     String
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      AllowedUser @relation(fields: [email], references: [email], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([report, email])
+  @@map("email_report_recipients")
+}
+
+/// One row per report per day sent, so a retried cron doesn't send twice.
+model EmailReportSend {
+  report    String
+  forDate   DateTime @map("for_date") @db.Date
+  sentAt    DateTime @default(now()) @map("sent_at") @db.Timestamptz(3)
+  recipients Int
+  rows      Int
+  error     String?
+
+  @@id([report, forDate])
+  @@map("email_report_sends")
 }

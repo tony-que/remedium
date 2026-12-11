@@ -6,6 +6,9 @@ import { AllowList } from "./allow-list";
 import { QboPanel } from "./qbo-panel";
 import { SyncPanel } from "./sync-panel";
 import { ConversionsPanel, ItemsPanel } from "./reference-panels";
+import { FbmEmailPanel } from "./email-report-panel";
+import { FBM_REPORT } from "@/lib/amazon/fbm-email";
+import { emailConfigured } from "@/lib/email/send";
 import { AmazonSyncPanel, InventorySyncPanel, ShipmentSyncPanel, UsagePanel } from "./inventory-panel";
 import { spApiCreds } from "@/lib/amazon/spapi";
 import { veeqoKey } from "@/lib/amazon/veeqo";
@@ -46,12 +49,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     prisma.skuConversion.findMany({ orderBy: { sku: "asc" } }),
     productSkusWithoutConversion(),
   ]);
-  const [inventoryRuns, usage, shipmentRuns, carrierMappings, amazonRuns] = await Promise.all([
+  const [inventoryRuns, usage, shipmentRuns, carrierMappings, amazonRuns, appUsers, fbmRecipients, fbmLastSend] = await Promise.all([
     prisma.inventorySyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 10 }),
     prisma.skuUsage.findMany({ orderBy: { sku: "asc" } }),
     prisma.shipmentSyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 10 }),
     prisma.carrierMapping.findMany({ orderBy: { match: "asc" } }),
     prisma.amazonSyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 10 }),
+    prisma.allowedUser.findMany({ orderBy: { email: "asc" }, select: { email: true } }),
+    prisma.emailReportRecipient.findMany({ where: { report: FBM_REPORT }, select: { email: true } }),
+    prisma.emailReportSend.findFirst({ where: { report: FBM_REPORT }, orderBy: { forDate: "desc" } }),
   ]);
   const [hcaLocs, hcaLinks, hcaInfo, customerRows] = await Promise.all([
     prisma.$queryRaw<{ location: string; divisions: string[] }[]>`SELECT location, array_agg(DISTINCT division ORDER BY division) AS divisions FROM hca_usage GROUP BY location ORDER BY location`,
@@ -188,6 +194,16 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             note: r.note,
             error: r.error,
           }))}
+        />
+        <FbmEmailPanel
+          users={appUsers.map((u) => u.email)}
+          recipients={fbmRecipients.map((r) => r.email)}
+          emailReady={emailConfigured()}
+          lastSent={
+            fbmLastSend
+              ? `${new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(fbmLastSend.sentAt)} (${fbmLastSend.rows} shipments to ${fbmLastSend.recipients} ${fbmLastSend.recipients === 1 ? "person" : "people"})`
+              : null
+          }
         />
       </section>
 

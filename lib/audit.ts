@@ -24,6 +24,8 @@ export type AuditAction =
   | "shipment_sync_failed"
   | "amazon_sync_succeeded"
   | "amazon_sync_failed"
+  | "report_email_sent"
+  | "report_recipients_changed"
   | "hca_usage_replaced"
   | "hca_location_linked"
   | "hca_location_unlinked"
