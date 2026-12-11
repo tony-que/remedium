@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/access";
 import { prisma } from "@/lib/db";
+import { audit } from "@/lib/audit";
 import { AllowListError, addAllowedUser, removeAllowedUser, setRole } from "@/lib/allowlist";
 
 // Server actions for the admin page. Each one re-checks the caller is an
@@ -199,6 +200,35 @@ export async function syncAmazonAction(): Promise<ActionResult> {
   if (r.status === "busy") return { ok: false, message: "An Amazon sync is already running." };
   if (r.status === "failed") return { ok: false, message: `Amazon sync had a problem: ${r.error}${r.note ? ` (${r.note})` : ""}` };
   return { ok: true, message: `Amazon updated: ${r.note ?? "done"}.` };
+}
+
+/** Who gets the daily Remedium FBM shipments email: the ticked users. */
+export async function setFbmRecipientsAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const { email: actor } = await requireAdmin();
+  const { FBM_REPORT } = await import("@/lib/amazon/fbm-email");
+  const picked = [...new Set(form.getAll("email").map((v) => String(v).trim().toLowerCase()).filter(Boolean))];
+  const users = new Set((await prisma.allowedUser.findMany({ select: { email: true } })).map((u) => u.email));
+  const emails = picked.filter((e) => users.has(e));
+  await prisma.$transaction([
+    prisma.emailReportRecipient.deleteMany({ where: { report: FBM_REPORT } }),
+    prisma.emailReportRecipient.createMany({ data: emails.map((email) => ({ report: FBM_REPORT, email })) }),
+  ]);
+  await audit(actor, "report_recipients_changed", { report: FBM_REPORT, recipients: emails });
+  revalidatePath("/admin");
+  return { ok: true, message: emails.length ? `Saved: ${emails.length} ${emails.length === 1 ? "person gets" : "people get"} the email.` : "Saved: nobody gets the email." };
+}
+
+/** Sends yesterday's Remedium FBM email to the admin pressing the button. */
+export async function sendFbmTestAction(): Promise<ActionResult> {
+  const { email: actor } = await requireAdmin();
+  const { sendFbmEmail } = await import("@/lib/amazon/fbm-email");
+  const { todayCentral } = await import("@/lib/metrics/filters");
+  try {
+    const r = await sendFbmEmail({ today: todayCentral(), to: actor, actor });
+    return r.status === "sent" ? { ok: true, message: `Sent to ${actor} (${r.rows} shipment${r.rows === 1 ? "" : "s"}).` } : { ok: false, message: `Not sent: ${r.reason}.` };
+  } catch (e) {
+    return { ok: false, message: `Not sent: ${e instanceof Error ? e.message : String(e)}` };
+  }
 }
 
 /** Add or replace a Ship via → 17TRACK carrier mapping (op=delete removes one). */

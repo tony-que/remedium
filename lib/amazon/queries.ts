@@ -7,6 +7,9 @@ import { prisma } from "@/lib/db";
 // Amazon actually charged or paid: an order placed on the 30th is often paid out
 // the next month, so the two don't line up exactly day by day.
 
+/** The Veeqo store for Remedium's own (merchant-fulfilled) Amazon orders: the shipments table opens on it, and the daily email covers it. */
+export const FBM_STORE = "Remedium FBM";
+
 export type AmazonRange = "30d" | "90d" | "ytd" | "12m";
 export const RANGES: { key: AmazonRange; label: string }[] = [
   { key: "30d", label: "Last 30 days" },

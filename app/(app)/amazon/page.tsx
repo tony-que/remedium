@@ -12,6 +12,7 @@ import {
   rangeBounds,
   veeqoShipped,
   veeqoStores,
+  FBM_STORE as DEFAULT_STORE,
   type AmazonRange,
 } from "@/lib/amazon/queries";
 import { spApiCreds } from "@/lib/amazon/spapi";
@@ -22,8 +23,6 @@ import { money, money0, qty } from "@/components/format";
 
 export const dynamic = "force-dynamic";
 
-/** The Veeqo store the shipments table opens on. */
-const DEFAULT_STORE = "Remedium FBM";
 
 type Params = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);

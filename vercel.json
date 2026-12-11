@@ -16,6 +16,10 @@
     {
       "path": "/api/amazon-sync",
       "schedule": "25 * * * *"
+    },
+    {
+      "path": "/api/fbm-email",
+      "schedule": "10 13 * * *"
     }
   ]
 }
