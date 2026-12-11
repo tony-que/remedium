@@ -4,7 +4,7 @@ import { audit } from "@/lib/audit";
 import { syncStartDate } from "@/lib/sync/run";
 import { financeLines, parseOrdersReport, type AmazonFinanceLine, type AmazonOrderLine } from "./parse";
 import { ORDERS_REPORT, SpApiClient, spApiCreds } from "./spapi";
-import { shipmentRows, VeeqoClient, veeqoKey, type VeeqoShipmentRow } from "./veeqo";
+import { addressOf, shipmentRows, VeeqoClient, veeqoKey, type VeeqoShipmentRow } from "./veeqo";
 
 // One Amazon sync run (hourly cron, or Refresh Amazon now on the admin page),
 // working within a time budget and picking up where the last run stopped:
@@ -122,6 +122,9 @@ async function syncVeeqo(client: VeeqoClient, now: () => Date): Promise<string> 
   const since = new Date(state.cursor.getTime() - ORDERS_OVERLAP_MS);
   let orders = 0;
   let rows = 0;
+  let withAddress = 0;
+  // Which ship-to fields Veeqo sends, to trace a missing name or address.
+  const fields = new Set<string>();
   for await (const page of client.shippedOrders(since)) {
     const all: VeeqoShipmentRow[] = page.flatMap(shipmentRows);
     const ids = page.map((o) => String(o.id));
@@ -131,9 +134,15 @@ async function syncVeeqo(client: VeeqoClient, now: () => Date): Promise<string> 
     ]);
     orders += page.length;
     rows += all.length;
+    withAddress += all.filter((r) => r.shipToAddress).length;
+    for (const o of page) {
+      const a = addressOf(o);
+      for (const [k, v] of Object.entries(a ?? {})) if (v !== null && v !== "" && typeof v !== "object") fields.add(k);
+    }
   }
   await prisma.amazonSyncState.update({ where: { stream: "veeqo" }, data: { cursor: runAt } });
-  return `${orders} shipped orders read (${rows} shipments)`;
+  const addr = orders ? `; ${withAddress} with a ship-to address; ship-to fields sent: ${fields.size ? [...fields].sort().slice(0, 15).join(", ") : "none"}` : "";
+  return `${orders} shipped orders read (${rows} shipments)${addr}`;
 }
 
 async function storeOrders(rows: AmazonOrderLine[]) {
