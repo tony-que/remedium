@@ -163,9 +163,18 @@ export interface ShippedRow {
   units: number;
 }
 
-/** Orders Remedium shipped through Veeqo, newest first. */
-export async function veeqoShipped(from: string, to: string, limit = 300): Promise<{ rows: ShippedRow[]; total: number }> {
-  const where = Prisma.sql`shipped_at >= ${centralStart(from)} AND shipped_at < ${centralStart(to)}`;
+/** Veeqo stores (sales channels) with shipments in the range, busiest first. */
+export async function veeqoStores(from: string, to: string): Promise<{ store: string; shipments: number }[]> {
+  const rows = await prisma.$queryRaw<{ store: string; n: bigint }[]>`
+    SELECT channel AS store, count(*) AS n FROM veeqo_shipments
+    WHERE channel IS NOT NULL AND shipped_at >= ${centralStart(from)} AND shipped_at < ${centralStart(to)}
+    GROUP BY channel ORDER BY count(*) DESC, channel`;
+  return rows.map((r) => ({ store: r.store, shipments: Number(r.n) }));
+}
+
+/** Orders Remedium shipped through Veeqo, newest first, optionally from one store. */
+export async function veeqoShipped(from: string, to: string, store: string | null = null, limit = 300): Promise<{ rows: ShippedRow[]; total: number }> {
+  const where = Prisma.sql`shipped_at >= ${centralStart(from)} AND shipped_at < ${centralStart(to)}${store ? Prisma.sql` AND channel = ${store}` : Prisma.empty}`;
   const [c] = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) n FROM veeqo_shipments WHERE ${where}`;
   const rows = await prisma.$queryRaw<ShippedRow[]>`
     SELECT order_number "orderNumber", channel, shipped_at "shippedAt", carrier, service, tracking_number "trackingNumber",
