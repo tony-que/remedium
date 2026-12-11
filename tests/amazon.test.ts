@@ -57,7 +57,7 @@ const VEEQO_ORDERS: VeeqoOrder[] = [
     status: "shipped",
     channel: { name: "Amazon US" },
     customer: { full_name: "Pat Buyer" },
-    deliver_to: { city: "Austin", state: "TX" },
+    deliver_to: { first_name: "Pat", last_name: "Buyer", company: "Buyer Clinic", address1: "12 Elm St", address2: "Suite 4", city: "Austin", state: "TX", zip_code: "78701", country: "US" },
     line_items: [{ quantity: 1, sellable: { sku_code: "REMSF99B-AMZ" } }],
     allocations: [{ shipment: { id: 9001, shipped_at: "2026-03-02T22:00:00Z", tracking_number: { tracking_number: "1Z999AA10123456784" }, carrier: { name: "UPS" }, service_name: "Ground" } }],
   },
@@ -85,6 +85,8 @@ describe("parsing", () => {
       ["111-2", "UPS", "1Z999AA10123456784", 1, "Austin, TX"],
       ["W-77", "USPS", "9400111899223197428490", 2, null],
     ]);
+    const [first] = VEEQO_ORDERS.flatMap(shipmentRows);
+    expect([first.shipToName, first.shipToAddress]).toEqual(["Pat Buyer, Buyer Clinic", "12 Elm St, Suite 4, Austin, TX 78701"]);
   });
 
   it("works out date ranges", () => {

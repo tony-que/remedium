@@ -620,6 +620,8 @@ model VeeqoShipment {
   trackingUrl    String?   @map("tracking_url")
   customer       String?
   shipTo         String?   @map("ship_to")
+  shipToName     String?   @map("ship_to_name")
+  shipToAddress  String?   @map("ship_to_address")
   skus           String?
   units          Int       @default(0)
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
