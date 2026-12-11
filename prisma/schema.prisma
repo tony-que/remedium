@@ -555,3 +555,103 @@ model BillLine {
   @@index([itemQboId])
   @@map("bill_lines")
 }
+
+/// Amazon order items from Seller Central's all-orders report (Amazon tab).
+/// Each re-read of an order replaces all its rows.
+model AmazonOrderLine {
+  id                BigInt    @id @default(autoincrement())
+  orderId           String    @map("order_id")
+  purchaseDate      DateTime  @map("purchase_date") @db.Timestamptz(3)
+  lastUpdated       DateTime? @map("last_updated") @db.Timestamptz(3)
+  orderStatus       String    @map("order_status")
+  /// "Amazon" (FBA) or "Merchant" (shipped by Remedium)
+  fulfillment       String
+  salesChannel      String?   @map("sales_channel")
+  sku               String
+  asin              String?
+  productName       String?   @map("product_name")
+  itemStatus        String?   @map("item_status")
+  quantity          Int
+  itemPrice         Decimal   @map("item_price") @db.Decimal(14, 2)
+  itemTax           Decimal   @map("item_tax") @db.Decimal(14, 2)
+  shippingPrice     Decimal   @map("shipping_price") @db.Decimal(14, 2)
+  promotionDiscount Decimal   @map("promotion_discount") @db.Decimal(14, 2)
+  shipCity          String?   @map("ship_city")
+  shipState         String?   @map("ship_state")
+
+  @@index([orderId])
+  @@index([purchaseDate])
+  @@index([sku])
+  @@map("amazon_order_lines")
+}
+
+/// Money lines from Amazon's financial events: charges, fees, refunds, adjustments.
+/// Signed as Amazon reports them; net proceeds = sum(amount). Re-reading a
+/// posted-date window replaces its rows.
+model AmazonFinanceLine {
+  id         BigInt   @id @default(autoincrement())
+  postedDate DateTime @map("posted_date") @db.Timestamptz(3)
+  eventType  String   @map("event_type")
+  orderId    String?  @map("order_id")
+  sku        String?
+  /// sales, tax, fee, other
+  category   String
+  type       String
+  quantity   Int      @default(0)
+  amount     Decimal  @db.Decimal(14, 2)
+
+  @@index([postedDate])
+  @@index([sku])
+  @@index([orderId])
+  @@map("amazon_finance_lines")
+}
+
+/// Shipped orders from Veeqo, one row per shipment.
+model VeeqoShipment {
+  veeqoOrderId   String    @map("veeqo_order_id")
+  shipmentKey    String    @map("shipment_key")
+  orderNumber    String?   @map("order_number")
+  channel        String?
+  orderStatus    String?   @map("order_status")
+  shippedAt      DateTime? @map("shipped_at") @db.Timestamptz(3)
+  carrier        String?
+  service        String?
+  trackingNumber String?   @map("tracking_number")
+  trackingUrl    String?   @map("tracking_url")
+  customer       String?
+  shipTo         String?   @map("ship_to")
+  skus           String?
+  units          Int       @default(0)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([veeqoOrderId, shipmentKey])
+  @@index([shippedAt])
+  @@index([orderNumber])
+  @@map("veeqo_shipments")
+}
+
+/// Where each Amazon/Veeqo feed has read up to: "orders", "finances", "veeqo".
+model AmazonSyncState {
+  stream          String    @id
+  cursor          DateTime  @db.Timestamptz(3)
+  /// The orders report requested but not yet read, and the window it covers.
+  pendingReportId String?   @map("pending_report_id")
+  pendingFrom     DateTime? @map("pending_from") @db.Timestamptz(3)
+  pendingTo       DateTime? @map("pending_to") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("amazon_sync_state")
+}
+
+model AmazonSyncRun {
+  id          BigInt     @id @default(autoincrement())
+  status      SyncStatus @default(running)
+  triggeredBy String     @map("triggered_by")
+  startedAt   DateTime   @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt  DateTime?  @map("finished_at") @db.Timestamptz(3)
+  note        String?
+  error       String?
+
+  @@index([startedAt])
+  @@map("amazon_sync_runs")
+}

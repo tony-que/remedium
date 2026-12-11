@@ -22,6 +22,8 @@ export type AuditAction =
   | "inventory_sync_failed"
   | "shipment_sync_succeeded"
   | "shipment_sync_failed"
+  | "amazon_sync_succeeded"
+  | "amazon_sync_failed"
   | "hca_usage_replaced"
   | "hca_location_linked"
   | "hca_location_unlinked"
