@@ -43,9 +43,10 @@ beforeAll(async () => {
   await prisma.allowedUser.createMany({ data: USERS.map((email) => ({ email, addedBy: "test" })) });
   await prisma.veeqoShipment.createMany({
     data: [
-      ship("1", "Remedium FBM", "2026-03-09T15:00:00Z"), // Mar 9, 9:00 Central
-      ship("2", "Remedium FBM", "2026-03-10T05:30:00Z"), // Mar 9, 11:30 pm Central
-      ship("3", "Remedium FBM", "2026-03-10T07:00:00Z"), // Mar 10, 1:00 am Central: today, not in it
+      // Central is on daylight time (UTC−5) from March 8, 2026.
+      ship("1", "Remedium FBM", "2026-03-09T15:00:00Z"), // Mar 9, 10:00 am Central
+      ship("2", "Remedium FBM", "2026-03-10T04:30:00Z"), // Mar 9, 11:30 pm Central
+      ship("3", "Remedium FBM", "2026-03-10T06:00:00Z"), // Mar 10, 1:00 am Central: today, not in it
       ship("4", "Website", "2026-03-09T16:00:00Z"), // another store
     ],
   });
