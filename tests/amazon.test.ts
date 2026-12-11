@@ -2,7 +2,7 @@ import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { financeLines, parseOrdersReport } from "@/lib/amazon/parse";
-import { amazonFeeTypes, amazonSkus, amazonTotals, fbaOrders, rangeBounds, veeqoShipped } from "@/lib/amazon/queries";
+import { amazonFeeTypes, amazonMonthly, amazonSkus, amazonStatus, amazonTotals, fbaOrders, rangeBounds, veeqoShipped } from "@/lib/amazon/queries";
 import { runAmazonSync } from "@/lib/amazon/sync";
 import { shipmentRows, type VeeqoOrder } from "@/lib/amazon/veeqo";
 import type { FinancialEvents } from "@/lib/amazon/spapi";
@@ -184,6 +184,13 @@ describe("amazon sync", () => {
     const shipped = await veeqoShipped("2026-02-01", "2026-03-11");
     expect(shipped.rows.map((s) => s.trackingNumber)).toEqual(["9400111899223197428490", "1Z999AA10123456784"]);
     expect((await fbaOrders("2026-02-01", "2026-03-11")).rows.map((o) => [o.orderId, o.units])).toEqual([["111-1", 3]]);
+    const months = await amazonMonthly("2026-02-01", "2026-03-11");
+    expect(months.map((m) => [m.month, m.revenue, m.units])).toEqual([
+      ["2026-02-01", 55, 3],
+      ["2026-03-01", 20, 1],
+    ]);
+    expect(Number(months.reduce((t, m) => t + m.net, 0).toFixed(2))).toBe(7.56);
+    expect((await amazonStatus()).orders).not.toBeNull();
   });
 
   it("is idempotent: a later run re-reads recent windows without doubling anything", async () => {
