@@ -86,12 +86,12 @@ export interface AmazonMonth {
 
 export async function amazonMonthly(from: string, to: string): Promise<AmazonMonth[]> {
   const sales = await prisma.$queryRaw<{ month: Date; revenue: Prisma.Decimal | null; units: bigint | null }[]>`
-    SELECT date_trunc('month', purchase_date AT TIME ZONE 'America/Chicago')::date month, sum(item_price) revenue, sum(quantity) units
+    SELECT date_trunc('month', purchase_date AT TIME ZONE 'America/Chicago')::date AS month, sum(item_price) revenue, sum(quantity) units
     FROM amazon_order_lines
     WHERE purchase_date >= ${centralStart(from)} AND purchase_date < ${centralStart(to)} AND ${NOT_CANCELLED}
     GROUP BY 1`;
   const money = await prisma.$queryRaw<{ month: Date; net: Prisma.Decimal | null; fees: Prisma.Decimal | null }[]>`
-    SELECT date_trunc('month', posted_date AT TIME ZONE 'America/Chicago')::date month, sum(amount) net, sum(amount) FILTER (WHERE category = 'fee') fees
+    SELECT date_trunc('month', posted_date AT TIME ZONE 'America/Chicago')::date AS month, sum(amount) net, sum(amount) FILTER (WHERE category = 'fee') fees
     FROM amazon_finance_lines
     WHERE posted_date >= ${centralStart(from)} AND posted_date < ${centralStart(to)}
     GROUP BY 1`;
