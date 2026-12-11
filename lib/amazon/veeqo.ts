@@ -22,6 +22,28 @@ export class VeeqoError extends Error {
 }
 
 type Named = { name?: string | null } | null | undefined;
+export interface VeeqoAddress {
+  first_name?: string | null;
+  last_name?: string | null;
+  full_name?: string | null;
+  name?: string | null;
+  company?: string | null;
+  address1?: string | null;
+  address2?: string | null;
+  address_line_1?: string | null;
+  address_line_2?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  region?: string | null;
+  zip_code?: string | null;
+  zip?: string | null;
+  postcode?: string | null;
+  country?: string | null;
+  country_code?: string | null;
+}
+
 export interface VeeqoOrder {
   id: number;
   number?: string | null;
@@ -31,18 +53,10 @@ export interface VeeqoOrder {
   shipped_at?: string | null;
   channel?: (Named & { type_code?: string | null }) | null;
   customer?: { full_name?: string | null } | null;
-  deliver_to?: {
-    first_name?: string | null;
-    last_name?: string | null;
-    company?: string | null;
-    address1?: string | null;
-    address2?: string | null;
-    city?: string | null;
-    state?: string | null;
-    zip_code?: string | null;
-    zip?: string | null;
-    country?: string | null;
-  } | null;
+  /** The ship-to address. Field names vary a little between Veeqo stores and versions, so several spellings are read. */
+  deliver_to?: VeeqoAddress | null;
+  /** Some accounts carry the ship-to here instead. */
+  shipping_address?: VeeqoAddress | null;
   line_items?: { quantity?: number; sellable?: { sku_code?: string | null } | null }[] | null;
   allocations?:
     | {
@@ -89,19 +103,28 @@ const date = (s: string | null | undefined) => {
 };
 const text = (s: string | null | undefined) => (s && s.trim() ? s.trim() : null);
 
-function shipToName(a: VeeqoOrder["deliver_to"]): string | null {
-  const person = [text(a?.first_name), text(a?.last_name)].filter(Boolean).join(" ");
+function shipToName(a: VeeqoAddress | null | undefined): string | null {
+  const person = text(a?.full_name) ?? text(a?.name) ?? ([text(a?.first_name), text(a?.last_name)].filter(Boolean).join(" ") || null);
   const company = text(a?.company);
   return [person, company && company !== person ? company : null].filter(Boolean).join(", ") || null;
 }
 
-function shipToAddress(a: VeeqoOrder["deliver_to"]): string | null {
+function shipToAddress(a: VeeqoAddress | null | undefined): string | null {
   if (!a) return null;
-  const country = text(a.country);
-  const stateZip = [text(a.state), text(a.zip_code) ?? text(a.zip)].filter(Boolean).join(" ");
-  const parts = [text(a.address1), text(a.address2), text(a.city), stateZip || null, country && !/^(US|USA|United States)$/i.test(country) ? country : null];
+  const country = text(a.country) ?? text(a.country_code);
+  const stateZip = [text(a.state) ?? text(a.region), text(a.zip_code) ?? text(a.zip) ?? text(a.postcode)].filter(Boolean).join(" ");
+  const parts = [
+    text(a.address1) ?? text(a.address_line_1) ?? text(a.line1),
+    text(a.address2) ?? text(a.address_line_2) ?? text(a.line2),
+    text(a.city),
+    stateZip || null,
+    country && !/^(US|USA|United States)$/i.test(country) ? country : null,
+  ];
   return parts.filter(Boolean).join(", ") || null;
 }
+
+/** The ship-to address on an order: deliver_to, else shipping_address. */
+export const addressOf = (o: VeeqoOrder) => o.deliver_to ?? o.shipping_address ?? null;
 
 /** One row per shipment on the order (an order shipped in two boxes has two). */
 export function shipmentRows(o: VeeqoOrder): VeeqoShipmentRow[] {
@@ -113,9 +136,10 @@ export function shipmentRows(o: VeeqoOrder): VeeqoShipmentRow[] {
     channel: text(o.channel?.name),
     orderStatus: text(o.status),
     customer: text(o.customer?.full_name),
-    shipTo: [text(o.deliver_to?.city), text(o.deliver_to?.state)].filter(Boolean).join(", ") || null,
-    shipToName: shipToName(o.deliver_to),
-    shipToAddress: shipToAddress(o.deliver_to),
+    shipTo: [text(addressOf(o)?.city), text(addressOf(o)?.state ?? addressOf(o)?.region)].filter(Boolean).join(", ") || null,
+    // The ship-to name; the customer's name when the address has none.
+    shipToName: shipToName(addressOf(o)) ?? text(o.customer?.full_name),
+    shipToAddress: shipToAddress(addressOf(o)),
     skus,
     units,
   };

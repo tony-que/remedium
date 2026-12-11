@@ -87,6 +87,9 @@ describe("parsing", () => {
     ]);
     const [first] = VEEQO_ORDERS.flatMap(shipmentRows);
     expect([first.shipToName, first.shipToAddress]).toEqual(["Pat Buyer, Buyer Clinic", "12 Elm St, Suite 4, Austin, TX 78701"]);
+    // Other spellings: shipping_address, address_line_1, postcode; the customer's name when the address has none.
+    const [alt] = shipmentRows({ id: 9, customer: { full_name: "Lee Ray" }, shipping_address: { address_line_1: "5 Oak Ave", city: "Tulsa", region: "OK", postcode: "74103" } });
+    expect([alt.shipToName, alt.shipToAddress, alt.shipTo]).toEqual(["Lee Ray", "5 Oak Ave, Tulsa, OK 74103", "Tulsa, OK"]);
   });
 
   it("works out date ranges", () => {
@@ -164,7 +167,7 @@ describe("amazon sync", () => {
   it("reads Veeqo, orders reports window by window, and finances", async () => {
     const r = await run();
     expect(r.status).toBe("succeeded");
-    expect(r.status === "succeeded" && r.note).toContain("Veeqo: 2 shipped orders read (2 shipments)");
+    expect(r.status === "succeeded" && r.note).toContain("Veeqo: 2 shipped orders read (2 shipments); 1 with a ship-to address; ship-to fields sent: address1, address2, city, company, country, first_name, last_name, state, zip_code");
     // Feb 1 → Mar 3 and Mar 3 → now: two reports, each read after one "in progress".
     expect(calls.filter((c) => c.startsWith("POST sellingpartnerapi-na.amazon.com/reports"))).toHaveLength(2);
     expect(await prisma.amazonOrderLine.count()).toBe(4);
