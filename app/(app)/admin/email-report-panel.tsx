@@ -35,7 +35,7 @@ export function FbmEmailPanel({
         <h3 className="font-semibold">Daily Remedium FBM shipments email</h3>
         <p className="text-sm opacity-70">
           Each morning (about 7:10 Central), the people ticked below get yesterday&apos;s Remedium FBM shipments from Veeqo: ship-to name and address, SKUs,
-          units, carrier and tracking.{lastSent ? ` Last sent ${lastSent}.` : ""}
+          units, carrier and tracking.{lastSent ? ` Last sent ${lastSent}` : ""}
           {!emailReady && " Email isn't set up yet (AUTH_RESEND_KEY and EMAIL_FROM in Vercel)."}
         </p>
       </div>
