@@ -201,7 +201,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           emailReady={emailConfigured()}
           lastSent={
             fbmLastSend
-              ? `${new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(fbmLastSend.sentAt)} (${fbmLastSend.rows} shipments to ${fbmLastSend.recipients} ${fbmLastSend.recipients === 1 ? "person" : "people"})`
+              ? `${new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(fbmLastSend.sentAt)} (${fbmLastSend.rows} shipments to ${fbmLastSend.recipients} ${fbmLastSend.recipients === 1 ? "person" : "people"})${fbmLastSend.error ? `. Not delivered to everyone: ${fbmLastSend.error}` : ""}`
               : null
           }
         />
