@@ -74,6 +74,9 @@ describe("lead time by SKU", () => {
     expect(leadTimeDaysFor(" remsf44b ")).toBe(60);
     expect(leadTimeDaysFor("SCAF1003")).toBe(90);
     expect(leadTimeDaysFor("REMWBG22")).toBe(90);
+    // Its own lead time.
+    expect(leadTimeDaysFor("REMNSF44")).toBe(60);
+    expect(leadTimeDaysFor(" remnsf44 ")).toBe(60);
   });
 
   it("orders against 3 months plus the SKU's lead time", () => {

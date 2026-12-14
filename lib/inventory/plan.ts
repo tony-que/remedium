@@ -21,9 +21,15 @@ export const FLOOR_MONTHS = 3;
 /** Order when available + on order is below this many months of usage (default lead time). */
 export const REORDER_MONTHS = FLOOR_MONTHS + LEAD_TIME_MONTHS;
 
-/** Days from PO to delivery for a SKU: 60 when it ends in B, otherwise 90. */
+/** SKUs with their own lead time in days, whatever the ending rule says. */
+export const LEAD_TIME_OVERRIDES: Record<string, number> = {
+  REMNSF44: 60,
+};
+
+/** Days from PO to delivery for a SKU: its own lead time if it has one, else 60 when it ends in B, otherwise 90. */
 export function leadTimeDaysFor(sku: string): number {
-  return sku.trim().toUpperCase().endsWith("B") ? B_LEAD_TIME_DAYS : LEAD_TIME_DAYS;
+  const s = sku.trim().toUpperCase();
+  return LEAD_TIME_OVERRIDES[s] ?? (s.endsWith("B") ? B_LEAD_TIME_DAYS : LEAD_TIME_DAYS);
 }
 
 /** Months of usage that stock plus open POs should cover for a lead time. */
