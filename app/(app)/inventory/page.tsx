@@ -2,7 +2,14 @@ import Link from "next/link";
 import { requireViewer } from "@/lib/access";
 import { PRODUCT_LINE_LABELS, PRODUCT_LINES, todayCentral, type ProductLine } from "@/lib/metrics/filters";
 import { inventoryRows, lastInventorySync, openPurchaseOrders, type InventoryRow } from "@/lib/inventory/queries";
-import { addDaysYmd, B_LEAD_TIME_DAYS, FLOOR_MONTHS, LEAD_TIME_DAYS, reorderMonths, STATUS_LABEL, type Status } from "@/lib/inventory/plan";
+import { addDaysYmd, B_LEAD_TIME_DAYS, FLOOR_MONTHS, LEAD_TIME_DAYS, LEAD_TIME_OVERRIDES, reorderMonths, STATUS_LABEL, type Status } from "@/lib/inventory/plan";
+
+/** ", except REMNSF44 (60 days)" for SKUs with their own lead time. */
+const overrideNote = Object.keys(LEAD_TIME_OVERRIDES).length
+  ? `, except ${Object.entries(LEAD_TIME_OVERRIDES)
+      .map(([sku, days]) => `${sku} (${days} days)`)
+      .join(", ")}`
+  : "";
 import { compactMoney, dayLabel, money, qty } from "@/components/format";
 
 export const dynamic = "force-dynamic";
@@ -110,7 +117,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         </div>
         <p className="text-secondary">
           Order when stock plus open POs won&apos;t cover {FLOOR_MONTHS} months of usage plus the lead time: {B_LEAD_TIME_DAYS} days for SKUs ending in B,{" "}
-          {LEAD_TIME_DAYS} days for the rest. Never under {FLOOR_MONTHS} months on hand.
+          {LEAD_TIME_DAYS} days for the rest{overrideNote}. Never under {FLOOR_MONTHS} months on hand.
         </p>
       </header>
 
@@ -337,7 +344,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
                 credit memos. Months on hand = available ÷ monthly usage.
               </p>
               <p>
-                A purchase order takes {B_LEAD_TIME_DAYS} days to arrive for SKUs ending in B and {LEAD_TIME_DAYS} days for the rest, and stock should never
+                A purchase order takes {B_LEAD_TIME_DAYS} days to arrive for SKUs ending in B and {LEAD_TIME_DAYS} days for the rest{overrideNote}, and stock should never
                 fall below {FLOOR_MONTHS} months, so a SKU needs ordering when available plus open POs is under{" "}
                 {reorderMonths(B_LEAD_TIME_DAYS).toFixed(1)} months of usage (B SKUs) or {reorderMonths(LEAD_TIME_DAYS).toFixed(1)} months (the rest). The suggested order brings it back to that level; the order-by
                 date is when it will get there at the current pace. &ldquo;Below 3 months&rdquo; means available stock alone is already under the floor.
